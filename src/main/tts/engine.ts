@@ -6,7 +6,8 @@ export interface TtsResult {
 export interface TtsEngine {
   /**
    * Synthesize `text` into PCM. Honors `signal` — must reject with an
-   * AbortError-shaped error if aborted (e.g. `Object.assign(new Error('aborted'), { name: 'AbortError' })`).
+   * AbortError-shaped error if aborted: create a regular `Error` and set
+   * `err.name = 'AbortError'`.
    */
   synthesize(text: string, signal?: AbortSignal): Promise<TtsResult>;
 }

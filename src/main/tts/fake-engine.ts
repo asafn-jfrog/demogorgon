@@ -7,8 +7,8 @@ export interface FakeTtsEngineOptions {
   sampleRate?: number;
   /** Throw on synthesize? */
   throwOnSynthesize?: boolean;
-  /** Throw on construction / first call? Simulates init failure. */
-  throwOnFirstCall?: boolean;
+  /** Throw on the first synthesize() call (simulates lazy init failure). */
+  throwOnFirstSynthesize?: boolean;
 }
 
 /**
@@ -17,15 +17,15 @@ export interface FakeTtsEngineOptions {
  */
 export class FakeTtsEngine implements TtsEngine {
   public calls: string[] = [];
-  private firstCallHappened = false;
-  constructor(private opts: FakeTtsEngineOptions = {}) {}
+  private firstSynthesizeHappened = false;
+  constructor(private readonly opts: FakeTtsEngineOptions = {}) {}
 
   async synthesize(text: string, signal?: AbortSignal): Promise<TtsResult> {
-    if (this.opts.throwOnFirstCall && !this.firstCallHappened) {
-      this.firstCallHappened = true;
+    if (this.opts.throwOnFirstSynthesize && !this.firstSynthesizeHappened) {
+      this.firstSynthesizeHappened = true;
       throw new Error('fake init failure');
     }
-    this.firstCallHappened = true;
+    this.firstSynthesizeHappened = true;
     this.calls.push(text);
     if (this.opts.throwOnSynthesize) throw new Error('fake synth failure');
     if (this.opts.delayMs && this.opts.delayMs > 0) {
@@ -36,9 +36,11 @@ export class FakeTtsEngine implements TtsEngine {
           const err = new Error('aborted');
           err.name = 'AbortError';
           reject(err);
-        });
+        }, { once: true });
       });
     }
+    // Handle the case where the signal was already aborted before the call
+    // and delayMs was 0/unset (the delay branch above would have been skipped).
     if (signal?.aborted) {
       const err = new Error('aborted');
       err.name = 'AbortError';
