@@ -196,7 +196,6 @@ async function startDemo(requestedId: string | undefined): Promise<void> {
     if (parsed.frontmatter.surface === 'browser' && parsed.frontmatter.start_url) {
       try {
         await browser.goto(parsed.frontmatter.start_url);
-        await browser.injectCursorOverlay();
       } catch (navErr) {
         sendToController(CHANNELS.SystemEvent, {
           text: `start_url navigation failed: ${String(navErr)} — the agent can retry from chat`,

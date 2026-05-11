@@ -43,6 +43,13 @@ export class BrowserController {
     this.resizeToHost();
     this.resizeHandler = () => this.resizeToHost();
     host.on('resize', this.resizeHandler);
+    // Mask Electron's default UA — many sites (CNN, others) reject requests whose
+    // User-Agent contains "Electron/x.y.z". Use a vanilla Chrome string built from
+    // the actual Chromium version Electron is shipping.
+    const chromeVersion = process.versions.chrome || '131.0.0.0';
+    this.view.webContents.setUserAgent(
+      `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`,
+    );
     try {
       this.view.webContents.debugger.attach('1.3');
       this.debuggerAttached = true;
@@ -51,6 +58,9 @@ export class BrowserController {
         console.warn('[browser] failed to attach debugger:', err);
       }
     }
+    this.view.webContents.on('did-finish-load', () => {
+      this.injectCursorOverlay().catch(() => { /* page may have unloaded */ });
+    });
   }
 
   private resizeToHost(): void {
@@ -76,9 +86,27 @@ export class BrowserController {
     }
   }
 
-  async goto(url: string): Promise<void> {
+  /**
+   * Navigate to `url`. Resolves on did-finish-load. Rejects on did-fail-load OR
+   * if no terminal load event fires within `timeoutMs` (default 15s) — Electron's
+   * `loadURL` will otherwise hang indefinitely if the remote silently holds the
+   * connection (e.g. CNN's anti-bot path on a flagged client).
+   */
+  async goto(url: string, timeoutMs = 15_000): Promise<void> {
     if (!this.view) throw new Error('Browser surface not attached');
-    await this.view.webContents.loadURL(url);
+    const view = this.view;
+    let timer: NodeJS.Timeout | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        try { view.webContents.stop(); } catch { /* ignore */ }
+        reject(new Error(`navigation to ${url} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
+    try {
+      await Promise.race([view.webContents.loadURL(url), timeoutPromise]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async resolveTarget(target: BrowserClickTarget): Promise<{ x: number; y: number }> {
@@ -157,11 +185,20 @@ export class BrowserController {
         const el = document.createElement('div');
         el.id = '__humanoide_cursor';
         Object.assign(el.style, {
-          position: 'fixed', width: '20px', height: '20px', pointerEvents: 'none',
-          zIndex: 2147483647, transform: 'translate(-2px, -2px)',
-          background: 'radial-gradient(circle, rgba(91,141,239,1) 0%, rgba(91,141,239,0.2) 60%, transparent 70%)',
-          borderRadius: '50%', left: '0px', top: '0px', transition: 'none',
+          position: 'fixed', width: '44px', height: '44px', pointerEvents: 'none',
+          zIndex: '2147483647', transform: 'translate(-22px, -22px)',
+          left: '0px', top: '0px',
         });
+        el.innerHTML = ''
+          + '<div style="position:absolute;inset:0;border-radius:50%;'
+          +   'background:radial-gradient(circle, rgba(91,141,239,1) 0%, rgba(91,141,239,0.35) 55%, transparent 70%);"></div>'
+          + '<div style="position:absolute;inset:0;border-radius:50%;'
+          +   'border:2px solid rgba(91,141,239,0.8);'
+          +   'animation: __humanoide_pulse 1.4s ease-out infinite;"></div>'
+          + '<style>@keyframes __humanoide_pulse {'
+          +   '0% { transform: scale(0.6); opacity: 0.9; }'
+          +   '100% { transform: scale(1.6); opacity: 0; }'
+          + '}</style>';
         document.documentElement.appendChild(el);
         window.__humanoideCursor = el;
         window.__humanoideCursorMove = (x, y) => { el.style.left = x + 'px'; el.style.top = y + 'px'; };
