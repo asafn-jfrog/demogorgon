@@ -62,7 +62,16 @@ export class SubprocessTtsEngine implements TtsEngine {
     ];
 
     return new Promise<TtsResult>((resolve, reject) => {
-      const child: ChildProcess = this.spawnFn(this.nodeBin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      // `process.execPath` inside Electron points at the Electron binary, which
+      // by default boots Chromium and applies the same external-buffer V8
+      // restriction that made the in-process Sherpa path fail. Setting
+      // ELECTRON_RUN_AS_NODE=1 makes Electron run as a plain Node.js process —
+      // no Chromium, no external-buffer guard.
+      const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+      const child: ChildProcess = this.spawnFn(this.nodeBin, args, {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        env,
+      });
       let stderr = '';
       let aborted = false;
 
