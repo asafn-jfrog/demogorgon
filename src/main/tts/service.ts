@@ -1,12 +1,11 @@
 import type { TtsEngine, TtsResult } from './engine';
 
 /**
- * Maximum number of utterances tracked by the service, counting the in-flight
- * synth and the pending queue together. When a new `speak()` arrives and we
- * already hold this many, the oldest pending utterance is dropped (the
- * in-flight one keeps running).
+ * Maximum number of utterances tracked at once (in-flight + pending).
+ * When `speak()` would push us above this, the oldest pending item is dropped
+ * to prevent unbounded memory growth if the agent rapid-fires narrate calls.
  */
-const QUEUE_MAX = 8;
+const MAX_TRACKED_UTTERANCES = 8;
 
 interface QueueItem {
   id: number;
@@ -41,12 +40,11 @@ export class TtsService {
   speak(id: number, text: string): void {
     // Total tracked = pending queue + in-flight (1 if worker is running).
     const inFlight = this.workerRunning ? 1 : 0;
-    if (this.queue.length + inFlight >= QUEUE_MAX) {
-      // Drop oldest pending. The in-flight item is left alone so its audio
-      // still plays — we only shed the unplayed backlog.
-      const dropped = this.queue.shift();
+    if (this.queue.length + inFlight >= MAX_TRACKED_UTTERANCES) {
+      // Queue is guaranteed non-empty here by the guard above.
+      const dropped = this.queue.shift()!;
       this.sendToController(this.channelSystemEvent, {
-        text: `tts: dropped utterance ${dropped?.id} (queue full)`,
+        text: `tts: dropped utterance ${dropped.id} (queue full)`,
         level: 'tool',
       });
     }
@@ -68,8 +66,9 @@ export class TtsService {
         try {
           result = await this.engine.synthesize(item.text);
         } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
           this.sendToController(this.channelSystemEvent, {
-            text: `tts: synth error for ${item.id}: ${(err as Error).message}`,
+            text: `tts: synth error for ${item.id}: ${msg}`,
             level: 'tool',
           });
           continue;
