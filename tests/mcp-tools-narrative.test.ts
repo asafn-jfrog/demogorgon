@@ -25,7 +25,7 @@ function makeCtx() {
       ChatAgentText: 'controller:chat:agent-text',
     },
     sleep: async () => {},
-    tts: {} as any,
+    tts: { speak: () => {}, pause: () => {}, resume: () => {}, stop: () => {}, disable: () => {}, warmup: () => {} } as any,
     nextUtteranceId: () => 1,
   };
   return { ctx, controllerEvents, viewportEvents, narrationEvents, getSwitched: () => switched };

@@ -20,6 +20,8 @@ function makeCtx() {
       SystemEvent: 'controller:system-event',
     },
     sleep: async () => { /* noop */ },
+    tts: { speak: () => {}, pause: () => {}, resume: () => {}, stop: () => {}, disable: () => {}, warmup: () => {} },
+    nextUtteranceId: () => 1,
   } as unknown as ToolContext;
   return { ctx, sendToController, sendToViewport, sendToNarration };
 }

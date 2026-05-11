@@ -13,8 +13,10 @@ export function narrateTools(ctx: ToolContext): ToolDefinition[] {
       description: 'Show a free-form narration caption on the Narration window and log it to chat.',
       inputSchema: z.object({ text: z.string().min(1) }),
       handler: async ({ text }) => {
+        const id = ctx.nextUtteranceId();
         ctx.sendToNarration(ctx.CHANNELS['NarrationCaption']!, { text, verbatim: false });
         ctx.sendToController(ctx.CHANNELS['SystemEvent']!, { text: `narrate("${truncate(text)}")`, level: 'tool' });
+        ctx.tts.speak(id, text);
         return { ok: true };
       },
     },
@@ -23,8 +25,10 @@ export function narrateTools(ctx: ToolContext): ToolDefinition[] {
       description: 'Show a verbatim caption from a `say` block. Must be used in order for each `say` block.',
       inputSchema: z.object({ text: z.string().min(1) }),
       handler: async ({ text }) => {
+        const id = ctx.nextUtteranceId();
         ctx.sendToNarration(ctx.CHANNELS['NarrationCaption']!, { text, verbatim: true });
         ctx.sendToController(ctx.CHANNELS['SystemEvent']!, { text: `narrate_verbatim("${truncate(text)}")`, level: 'tool' });
+        ctx.tts.speak(id, text);
         return { ok: true };
       },
     },
