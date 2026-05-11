@@ -255,3 +255,47 @@ describe('TtsService — disabled state', () => {
     expect(warns).toHaveLength(1);
   });
 });
+
+describe('TtsService — reset for second demo run', () => {
+  it('allows speak() to succeed after stop() + reset()', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 5 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+
+    svc.speak(1, 'first run');
+    await flush(20);
+    svc.stop();
+    await flush(20);
+
+    // Confirm we are silenced
+    let plays = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(plays.map(e => e.payload['id'])).toEqual([1]); // only the first run's play
+
+    svc.reset();
+    svc.speak(2, 'second run');
+    await flush(20);
+
+    plays = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(plays.map(e => e.payload['id'])).toEqual([1, 2]); // second run's play emitted
+  });
+
+  it('reset() is a no-op when disabled', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 5 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.disable('test');
+    svc.reset();
+    svc.speak(1, 'after reset');
+    await flush(20);
+    const plays = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(plays).toHaveLength(0);
+  });
+});

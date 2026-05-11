@@ -156,6 +156,11 @@ stateMachine.subscribe(snap => sendToController(CHANNELS.StateUpdate, snap));
 
 let lastTtsStatus: 'running' | 'paused' | 'stopped' | 'other' = 'other';
 stateMachine.subscribe(snap => {
+  if (snap.status === 'starting' && lastTtsStatus === 'stopped') {
+    ttsService.reset();
+    lastTtsStatus = 'other';
+    return;
+  }
   if (snap.status === 'paused' && lastTtsStatus !== 'paused') {
     ttsService.pause();
     lastTtsStatus = 'paused';

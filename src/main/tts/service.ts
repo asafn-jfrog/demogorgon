@@ -113,6 +113,22 @@ export class TtsService {
   }
 
   /**
+   * Reset internal lifecycle so the service can be reused for a new demo run.
+   * - No-op when permanently disabled (one-way disable is preserved).
+   * - Returns state from 'stopped' (or any other state) to 'running'.
+   * - Aborts any in-flight synth (defensive; queue is already empty after stop()).
+   * - Does NOT touch `firstCallSucceeded`: if the engine worked once, it has worked.
+   */
+  reset(): void {
+    if (this.disabled) return;
+    this.state = 'running';
+    this.queue = [];
+    this.heldPcm = null;
+    if (this.inFlightController) this.inFlightController.abort();
+    // workerRunning resets itself via the finally in drain()
+  }
+
+  /**
    * Permanently disable the service. Aborts any in-flight synth, drops the queue,
    * clears held PCM, and emits one `TTS disabled: <reason>` SystemEvent. After this,
    * `speak()` is a no-op for the lifetime of the instance. Idempotent.
