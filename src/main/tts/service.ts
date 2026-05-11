@@ -30,6 +30,9 @@ export interface TtsServiceOptions {
 
 export class TtsService {
   private disabled = false;
+  // Sticks at true after the first successful synth. Used to distinguish
+  // 'engine never worked' (auto-disable) from 'engine worked once but errored
+  // on this utterance' (log + continue). Never reset; one-way flag.
   private firstCallSucceeded = false;
   private queue: QueueItem[] = [];
   private workerRunning = false;
@@ -109,6 +112,11 @@ export class TtsService {
     this.sendToNarration(this.channelAudio, { kind: 'stop' });
   }
 
+  /**
+   * Permanently disable the service. Aborts any in-flight synth, drops the queue,
+   * clears held PCM, and emits one `TTS disabled: <reason>` SystemEvent. After this,
+   * `speak()` is a no-op for the lifetime of the instance. Idempotent.
+   */
   disable(reason: string): void {
     if (this.disabled) return;
     this.disabled = true;

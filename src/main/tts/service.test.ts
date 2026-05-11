@@ -212,7 +212,7 @@ describe('TtsService — disabled state', () => {
       e => typeof e.payload['text'] === 'string' && (e.payload['text'] as string).includes('TTS disabled'),
     );
     expect(warns).toHaveLength(1);
-    expect(engine.calls.length).toBeLessThanOrEqual(1);
+    expect(engine.calls).toHaveLength(0);
   });
 
   it('disable() programmatic call silences subsequent speak()', async () => {
@@ -229,5 +229,29 @@ describe('TtsService — disabled state', () => {
     const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
     expect(playEvents).toHaveLength(0);
     expect(engine.calls).toHaveLength(0);
+  });
+
+  it('disable() during an in-flight synth aborts it and emits no further play events', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 50 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+
+    svc.speak(1, 'a');
+    svc.speak(2, 'b');
+    await flush(10);            // worker has picked up 1, still in synth
+    svc.disable('mid-flight');
+    await flush(80);
+
+    const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(playEvents).toHaveLength(0);
+
+    const warns = sends.controller.filter(
+      e => typeof e.payload['text'] === 'string' && (e.payload['text'] as string).includes('TTS disabled: mid-flight'),
+    );
+    expect(warns).toHaveLength(1);
   });
 });
