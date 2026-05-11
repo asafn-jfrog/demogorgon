@@ -17,7 +17,6 @@ export interface ControllerApi {
 }
 
 export interface ViewportApi {
-  onNarrate: (cb: (text: string, verbatim: boolean) => void) => Unsubscribe;
   onSurfaceSwitch: (cb: (s: 'browser' | 'terminal') => void) => Unsubscribe;
   onTerminalData: (cb: (chunk: string) => void) => Unsubscribe;
   sendTerminalInput: (chunk: string) => void;

@@ -83,7 +83,6 @@ export const CHANNELS = {
   SystemEvent: 'controller:system-event',
   StateUpdate: 'controller:state-update',
   // Main → viewport
-  Narrate: 'viewport:narrate',
   SurfaceSwitch: 'viewport:surface:switch',
   TerminalData: 'viewport:terminal:data',
   CursorMove: 'viewport:cursor:move',

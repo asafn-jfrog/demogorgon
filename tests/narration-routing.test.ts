@@ -16,7 +16,6 @@ function makeCtx() {
     sendToNarration,
     switchSurface: () => { /* noop */ },
     CHANNELS: {
-      Narrate: 'viewport:narrate',
       NarrationCaption: 'narration:caption',
       SystemEvent: 'controller:system-event',
     },

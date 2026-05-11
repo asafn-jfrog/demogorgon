@@ -10,8 +10,6 @@ function on<P>(channel: string, cb: (payload: P) => void): Unsubscribe {
 }
 
 contextBridge.exposeInMainWorld('viewportApi', {
-  onNarrate: (cb: (text: string, verbatim: boolean) => void): Unsubscribe =>
-    on<{ text: string; verbatim: boolean }>(CHANNELS.Narrate, p => cb(p.text, p.verbatim)),
   onSurfaceSwitch: (cb: (surface: 'browser' | 'terminal') => void): Unsubscribe =>
     on<{ surface: 'browser' | 'terminal' }>(CHANNELS.SurfaceSwitch, p => cb(p.surface)),
   onTerminalData: (cb: (chunk: string) => void): Unsubscribe =>

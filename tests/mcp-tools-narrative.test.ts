@@ -20,7 +20,6 @@ function makeCtx() {
     sendToNarration: (ch, p) => { narrationEvents.push([ch, p]); },
     switchSurface: s => { switched = s; },
     CHANNELS: {
-      Narrate: 'viewport:narrate',
       SystemEvent: 'controller:system-event',
       ChatAgentText: 'controller:chat:agent-text',
     },
