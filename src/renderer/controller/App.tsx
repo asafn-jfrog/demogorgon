@@ -1,10 +1,13 @@
 import React from 'react';
 import { theme } from '../shared/theme';
+import { ChatPanel } from './components/ChatPanel';
 
 export function App() {
   return (
-    <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: theme.textDim }}>
-      Controller window — booted.
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: theme.bg, color: theme.text }}>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <ChatPanel />
+      </div>
     </div>
   );
 }
