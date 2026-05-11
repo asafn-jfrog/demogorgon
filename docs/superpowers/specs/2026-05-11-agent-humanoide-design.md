@@ -21,33 +21,68 @@ A POC Mac app that lets a human presenter run **live, screen-shared demos** driv
 5. **Steer (any time).** User can chat *"pause"*, *"skip this step"*, *"now show the failure case"*, etc. Agent adapts mid-flight.
 6. **End.** Agent narrates wrap-up via `end_demo`. State returns to idle. Top-bar offers "Run again" or another runbook.
 
-## 3. Window Layout (Layout A)
+## 3. Window Layout — two-window architecture
 
-Two regions plus a top bar. **No runbook list sidebar** — runbook is picked at startup via the top-bar dropdown or via config.
+The app launches **two top-level windows** managed by a single Electron main process. The presenter uses two monitors: the **Viewport** goes on the screen-shared display; the **Controller** stays on the presenter's other display.
+
+Runbook is picked from the Controller's top-bar dropdown (or set via config). No runbook-list sidebar.
+
+### 3.1 Viewport window (audience-facing)
 
 ```
-┌──────────────────────────────────────────────────────────────────┐
-│  agent_humanoide       Demo: auth-flow ▾   ▶ Start  ⏸  ⏹  Status │  ← top bar
-├──────────────────────────────────────────┬───────────────────────┤
-│                                          │  Chat                 │
-│         VIEWPORT                         │  ─────                │
-│   (terminal or browser)                  │  user: run auth-flow  │
-│                                          │  agent: Ready…        │
-│                                          │  ▸ browser_click(…)   │
-│                                          │  ⏸ paused             │
-│   ┌──────────────────────────────────┐  │                       │
-│   │ ▶  Now clicking "Start free"…    │  │  ┌─────────────────┐  │
-│   └──────────────────────────────────┘  │  │ steer the demo… │  │
-│                                          │  └─────────────────┘  │
-└──────────────────────────────────────────┴───────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│                                                              │
+│                     VIEWPORT                                 │
+│              (terminal or browser, full-bleed)               │
+│                                                              │
+│                                                              │
+│   ┌──────────────────────────────────────────────────────┐  │
+│   │ ▶  Now clicking "Start free"…                        │  │
+│   └──────────────────────────────────────────────────────┘  │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-- **Top bar:** demo picker, transport controls (Start / Pause / Stop), state pill.
-- **Viewport (left, dominant):** swaps between an `xterm.js` terminal and a Chromium `BrowserView`.
-- **Narration caption** at the bottom of the viewport — large, readable from across the room.
-- **Chat panel (right rail, ~300px):** the steering surface. Renders three event types (user messages, agent text, system/tool events).
+- Full-bleed demo surface — swaps between `xterm.js` and a Chromium `BrowserView`.
+- **Narration caption overlay** at the bottom — large, readable from across the room.
+- **No transport controls, no chat, no chrome.** Designed to be screen-shared directly into Zoom/Meet/etc.
+- Default window size targets 16:9 at a typical screen-share resolution. Full-screenable.
 
-Rationale: audience can see the chat steering happen — that visibility is part of the value prop ("the human is in control"). Easiest layout to build for a POC.
+### 3.2 Controller window (presenter-facing)
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  agent_humanoide        Demo: auth-flow ▾                    │
+│  ▶ Start   ⏸ Pause   ⏹ Stop          Step 3/5   ● running    │  ← top bar
+├──────────────────────────────────────────────────────────────┤
+│  Chat                                                        │
+│  ─────                                                       │
+│  user:  run auth-flow                                        │
+│  agent: Ready to walk through signup → first login…          │
+│  ▸ narrate_verbatim("Watch what happens when I submit")      │
+│  ▸ browser_click("button.start-free")                        │
+│  ⏸ paused                                                    │
+│                                                              │
+│                                                              │
+│  ┌────────────────────────────────────────────────────────┐ │
+│  │ steer the demo…                                        │ │
+│  └────────────────────────────────────────────────────────┘ │
+│                                                              │
+│  [phase 2: voice input/output controls mount here]          │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- **Top bar:** demo picker, transport controls (Start / Pause / Stop), step indicator, state pill.
+- **Chat + event log** (single scroll pane): three event types (user messages, agent text replies, system/tool events) — the same stream from §6.3, now its own dedicated pane.
+- **Phase 2 mount points** for voice (parked in §11; the layout reserves room).
+
+### 3.3 Why two windows
+- Clean separation: presenter UI never bleeds into the audience-facing share.
+- Lets the presenter use a real second monitor for steering — much better ergonomics than picture-in-picture.
+- Both windows are renderer processes off the same Electron main process; the MCP server, Performer, CLI subprocess, and surface controllers all stay in one place (§5.1).
+
+### 3.4 Out of scope for POC
+- Single-window fallback mode (one-monitor presenters).
+- Live mini-viewport mirror inside the Controller (presenter glances at the second screen).
 
 ## 4. Runbook Format
 
@@ -120,28 +155,37 @@ We do **not** implement an agent loop. The LLM provider is an external CLI (Clau
 ### 5.1 Architecture
 
 ```
-                        ┌────────────────────────────────────┐
-                        │  Electron main process             │
-                        │                                    │
-   chat input  ───────▶ │  Chat router ──┐                   │
-                        │                │ stdin (stream-json)│
-                        │                ▼                   │
-                        │   CLI subprocess:                  │
-                        │   claude --output-format stream-json│
-                        │   (or cursor-agent equivalent)     │
-                        │                │ MCP (stdio)       │
-                        │                ▼                   │
-                        │   Embedded MCP server (our tools)  │
-                        │                │                   │
-                        │                ▼                   │
-                        │   Performer (pacing, cancel)       │
-                        │     ├─ TerminalController (PTY)    │
-                        │     └─ BrowserController (CDP)     │
-                        └────────────────────────────────────┘
-                                   │             │
-                                   ▼             ▼
-                              BrowserView    xterm.js
+                        ┌────────────────────────────────────────┐
+                        │  Electron main process                 │
+                        │                                        │
+   chat input  ───────▶ │  Chat router ──┐                       │
+   (from Controller)    │                │ stdin (stream-json)   │
+                        │                ▼                       │
+                        │   CLI subprocess:                      │
+                        │   claude --output-format stream-json    │
+                        │   (or cursor-agent equivalent)         │
+                        │                │ MCP (stdio)           │
+                        │                ▼                       │
+                        │   Embedded MCP server (our tools)      │
+                        │                │                       │
+                        │                ▼                       │
+                        │   Performer (pacing, cancel)           │
+                        │     ├─ TerminalController (PTY)        │
+                        │     └─ BrowserController (CDP)         │
+                        └─────┬─────────────────────────┬────────┘
+              IPC (target:    │                         │  IPC (target:
+              'controller')   │                         │  'viewport')
+                              ▼                         ▼
+                  ┌───────────────────────┐  ┌───────────────────────┐
+                  │  Controller window    │  │  Viewport window      │
+                  │  (renderer)           │  │  (renderer)           │
+                  │  • top bar / picker   │  │  • xterm.js mount     │
+                  │  • chat + event log   │  │  • BrowserView mount  │
+                  │  • transport buttons  │  │  • narration caption  │
+                  └───────────────────────┘  └───────────────────────┘
 ```
+
+**IPC contracts include a `target: 'controller' | 'viewport'` discriminator** so events from main are routed to the right window. Examples: surface-swap and narration-caption events go to `viewport`; chat events, transport state, and the event log go to `controller`.
 
 ### 5.2 LLM-provider integration
 
@@ -287,15 +331,26 @@ agent_humanoide/
 │   │       ├── parser.ts            # frontmatter + step/say-block split
 │   │       └── types.ts
 │   │
-│   ├── renderer/                    # React UI
-│   │   ├── App.tsx
-│   │   ├── components/
-│   │   │   ├── TopBar.tsx           # demo picker, state pill, ▶ ⏸ ⏹
-│   │   │   ├── ChatPanel.tsx
-│   │   │   ├── DemoViewport.tsx     # swaps terminal ↔ browser
-│   │   │   ├── Terminal.tsx         # xterm.js mount
-│   │   │   └── NarrationBar.tsx     # caption overlay
-│   │   └── styles/
+│   ├── renderer/                    # React UI — two windows, two entry points
+│   │   ├── shared/
+│   │   │   ├── ipc-bridge.ts        # typed renderer-side IPC client
+│   │   │   └── theme.ts
+│   │   ├── controller/              # presenter window (second monitor)
+│   │   │   ├── index.html
+│   │   │   ├── main.tsx
+│   │   │   ├── App.tsx
+│   │   │   └── components/
+│   │   │       ├── TopBar.tsx       # demo picker, state pill, ▶ ⏸ ⏹, step indicator
+│   │   │       ├── ChatPanel.tsx    # chat + event log (user / agent / tool events)
+│   │   │       └── VoiceMount.tsx   # phase-2 placeholder
+│   │   └── viewport/                # audience window (shared screen)
+│   │       ├── index.html
+│   │       ├── main.tsx
+│   │       ├── App.tsx
+│   │       └── components/
+│   │           ├── Surface.tsx      # swaps terminal ↔ browser mount
+│   │           ├── Terminal.tsx     # xterm.js mount
+│   │           └── NarrationBar.tsx # bottom caption overlay
 │   │
 │   └── shared/
 │       ├── ipc-contracts.ts         # typed IPC channels (zod)
@@ -319,26 +374,29 @@ Browser control uses Electron's built-in `webContents.debugger` (CDP) — no ext
 ## 9. Scope Boundary
 
 ### 9.1 In scope for POC
-- Electron window: top bar + chat panel + demo viewport
-- Embedded xterm.js terminal driven by node-pty
-- Embedded Chromium BrowserView driven by CDP
+- **Two-window app**: Viewport window (audience-facing, screen-shared) + Controller window (presenter-facing, second monitor)
+- Embedded xterm.js terminal driven by node-pty (Viewport)
+- Embedded Chromium BrowserView driven by CDP (Viewport)
 - Fake cursor overlay (visible mouse movement)
 - Character-by-character typing for both surfaces
+- Narration caption overlay (Viewport)
+- Top bar with demo picker, transport (Start/Pause/Stop), step indicator, state pill (Controller)
+- Chat + event-log pane (Controller): three event types rendered with distinct styling
 - Markdown runbook parsing (frontmatter + step + `say` blocks), with `{{var}}` substitution
 - Embedded MCP server with the tool list from §5.3
 - Performer with pacing + AbortController
 - CLI subprocess: Claude Code default, Cursor CLI behind config flag
-- Stream-JSON event routing → chat panel (user, agent, tool events)
+- Stream-JSON event routing → Controller event log
 - One worked example runbook
 - Pause / resume / stop / skip / steer via chat
-- State pill in the top bar
 
 ### 9.2 Out of scope for POC
-- TTS / voice narration (text captions only)
+- Voice — TTS for agent narration **and** STT for steering. Reserved for phase 2; layout already has a mount point.
+- Single-window fallback (one-monitor presenters)
+- Live mini-viewport mirror inside the Controller
 - Native Mac app control (no computer-use API)
 - Recording / replay
 - Runbook editor inside the app (any markdown editor works)
-- Presenter view / separate audience window
 - Code-signing / notarization
 - Multi-demo concurrency
 - Auth, user accounts, analytics, telemetry
@@ -352,8 +410,15 @@ Browser control uses Electron's built-in `webContents.debugger` (CDP) — no ext
 3. `pnpm dev` — opens the app pointed at `./runbooks/`
 4. Drop `.md` files into `runbooks/`; they appear in the top-bar picker.
 
-## 11. Open Questions (parked, not POC-blocking)
+## 11. Open Questions & Parked Items
 
+### Open questions (validate during implementation)
 - Whether the CLI's own opinions (Claude Code's tendency to do shell/file work) will need additional preamble guard-rails beyond what's drafted in §5.5. To be validated empirically.
 - Whether the fake-cursor overlay is reliable across all sites (positioning relative to scrolled viewport, iframes). May need a small DOM-coords helper.
 - Whether `step_marker` is reliable enough to drive UI, or whether we should infer step boundaries from `narrate_verbatim` calls matching `say` blocks.
+
+### Phase 2 (post-POC)
+- **Voice.** TTS for agent narration (mirrors `narrate` / `narrate_verbatim` captions as spoken audio). STT for steering (presenter talks to mic instead of typing). Controller window's layout reserves a mount point.
+- **Single-window fallback** for one-monitor presenters.
+- **Live mini-viewport mirror** in Controller.
+- **Recording / replay** of executed demos.
