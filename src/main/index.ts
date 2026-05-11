@@ -5,11 +5,13 @@ import { CHANNELS, TerminalInputSchema } from '../shared/ipc-contracts';
 import { TerminalController } from './surfaces/terminal';
 import { BrowserController } from './surfaces/browser';
 import { listRunbooks } from './runbook/loader';
+import { DemoStateMachine } from './performer/state';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const terminal = new TerminalController();
 const browser = new BrowserController();
+const stateMachine = new DemoStateMachine();
 
 const runbooksDir = process.env['RUNBOOKS_DIR']
   ? resolve(process.cwd(), process.env['RUNBOOKS_DIR'])
@@ -101,6 +103,8 @@ app
       browser.setVisible(false); // default to terminal surface
     }
 
+    stateMachine.subscribe(snap => sendToController(CHANNELS.StateUpdate, snap));
+
     terminal.start({
       onData: chunk => sendToViewport(CHANNELS.TerminalData, { chunk }),
     });
@@ -112,10 +116,21 @@ app
 
     // Placeholder IPC handlers — wired up to real handlers in later tasks.
     ipcMain.handle(CHANNELS.ChatSend, async () => undefined);
-    ipcMain.handle(CHANNELS.TransportStart, async () => undefined);
-    ipcMain.handle(CHANNELS.TransportPause, async () => undefined);
-    ipcMain.handle(CHANNELS.TransportResume, async () => undefined);
-    ipcMain.handle(CHANNELS.TransportStop, async () => undefined);
+    ipcMain.handle(CHANNELS.TransportStart, async () => {
+      const r1 = stateMachine.dispatch({ type: 'start' });
+      if (r1 === 'ignored') return;
+      // Tasks 18-20 will gate this on real CLI/runbook readiness. For now, mark ready synchronously.
+      stateMachine.dispatch({ type: 'ready' });
+    });
+    ipcMain.handle(CHANNELS.TransportPause, async () => {
+      stateMachine.dispatch({ type: 'pause' });
+    });
+    ipcMain.handle(CHANNELS.TransportResume, async () => {
+      stateMachine.dispatch({ type: 'resume' });
+    });
+    ipcMain.handle(CHANNELS.TransportStop, async () => {
+      stateMachine.dispatch({ type: 'stop' });
+    });
     ipcMain.handle(CHANNELS.ListRunbooks, async () => listRunbooks(runbooksDir));
 
     if (viewportWin) {
