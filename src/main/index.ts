@@ -3,10 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { CHANNELS, TerminalInputSchema } from '../shared/ipc-contracts';
 import { TerminalController } from './surfaces/terminal';
+import { BrowserController } from './surfaces/browser';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const terminal = new TerminalController();
+const browser = new BrowserController();
 
 type ChannelValue = (typeof CHANNELS)[keyof typeof CHANNELS];
 type ControllerChannel = (typeof CHANNELS)[
@@ -73,11 +75,26 @@ export function sendToViewport<T>(channel: ViewportChannel, payload: T): void {
 // Re-export so call sites that send via a precomputed channel value still typecheck.
 export type { ChannelValue };
 
+let currentSurface: 'terminal' | 'browser' = 'terminal';
+export function switchSurface(s: 'terminal' | 'browser'): void {
+  currentSurface = s;
+  browser.setVisible(s === 'browser');
+  sendToViewport(CHANNELS.SurfaceSwitch, { surface: s });
+}
+export function getCurrentSurface(): 'terminal' | 'browser' {
+  return currentSurface;
+}
+
 app
   .whenReady()
   .then(() => {
     createControllerWindow();
     createViewportWindow();
+
+    if (viewportWin) {
+      browser.attach(viewportWin);
+      browser.setVisible(false); // default to terminal surface
+    }
 
     terminal.start({
       onData: chunk => sendToViewport(CHANNELS.TerminalData, { chunk }),
@@ -97,9 +114,7 @@ app
     ipcMain.handle(CHANNELS.ListRunbooks, async () => []);
 
     if (viewportWin) {
-      viewportWin.webContents.once('did-finish-load', () => {
-        sendToViewport(CHANNELS.SurfaceSwitch, { surface: 'terminal' });
-      });
+      viewportWin.webContents.once('did-finish-load', () => switchSurface('terminal'));
     }
 
     // Dev-only smoke test: send a caption to the viewport ~600ms after boot.
@@ -123,5 +138,6 @@ app
 
 app.on('window-all-closed', () => {
   terminal.kill();
+  browser.detach();
   if (process.platform !== 'darwin') app.quit();
 });
