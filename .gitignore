@@ -9,4 +9,5 @@ out/
 .env.local
 .vite/
 *.tsbuildinfo
-runbooks/
+runbooks/*
+!runbooks/example-*.md
