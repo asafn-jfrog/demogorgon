@@ -11,3 +11,6 @@ out/
 *.tsbuildinfo
 runbooks/*
 !runbooks/example-*.md
+resources/voices/**
+!resources/voices/.gitkeep
+!resources/voices/LICENSE.txt

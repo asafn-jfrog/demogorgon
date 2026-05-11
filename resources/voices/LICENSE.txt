@@ -1,0 +1,6 @@
+Piper voice "en_US-amy-medium" is licensed CC-BY 4.0.
+Source: https://huggingface.co/rhasspy/piper-voices
+
+When redistributing or demonstrating with this voice, attribute the
+Piper project (rhasspy/piper) and the upstream voice authors per
+https://creativecommons.org/licenses/by/4.0/.
