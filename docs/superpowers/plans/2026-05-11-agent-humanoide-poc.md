@@ -48,7 +48,7 @@
     "node-pty": "^1.0.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
-    "xterm": "^5.3.0",
+    "@xterm/xterm": "^5.5.0",
     "@xterm/addon-fit": "^0.10.0",
     "zod": "^3.23.0"
   },
@@ -1350,9 +1350,9 @@ export class TerminalController {
 
 ```tsx
 import React, { useEffect, useRef } from 'react';
-import { Terminal as Xterm } from 'xterm';
+import { Terminal as Xterm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import 'xterm/css/xterm.css';
+import '@xterm/xterm/css/xterm.css';
 import { getViewportApi } from '../../shared/ipc-bridge';
 
 export function TerminalView() {
