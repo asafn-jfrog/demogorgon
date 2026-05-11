@@ -1,7 +1,8 @@
-import { SherpaTtsEngine } from './sherpa-engine';
+import { SubprocessTtsEngine } from './subprocess-engine';
 import { TtsService } from './service';
 
 export { SherpaTtsEngine } from './sherpa-engine';
+export { SubprocessTtsEngine } from './subprocess-engine';
 export { TtsService } from './service';
 export type { TtsEngine, TtsResult } from './engine';
 
@@ -14,6 +15,8 @@ export function nextUtteranceId(): number {
 
 export interface CreateTtsServiceOptions {
   voiceDir: string;
+  /** Absolute path to scripts/tts-speak.mjs. */
+  scriptPath: string;
   disabled?: boolean;
   speed?: number;
   sendToNarration: (channel: string, payload: unknown) => void;
@@ -21,12 +24,18 @@ export interface CreateTtsServiceOptions {
 }
 
 export function createTtsService(opts: CreateTtsServiceOptions): TtsService {
-  const engine = new SherpaTtsEngine({ voiceDir: opts.voiceDir, speed: opts.speed });
+  const engine = new SubprocessTtsEngine({
+    voiceDir: opts.voiceDir,
+    scriptPath: opts.scriptPath,
+    speed: opts.speed,
+  });
   const svc = new TtsService({
     engine,
     sendToNarration: opts.sendToNarration,
     sendToController: opts.sendToController,
-    holdOnPauseRace: true,
+    // Subprocess engine plays audio as a side effect; there is no PCM to hold.
+    // Always abort in-flight on pause.
+    holdOnPauseRace: false,
   });
   if (opts.disabled) svc.disable('disabled via HUMANOIDE_TTS_DISABLED');
   return svc;

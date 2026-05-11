@@ -63,7 +63,14 @@ export class SherpaTtsEngine implements TtsEngine {
     }
 
     const out = this.tts.generate({ text, sid: 0, speed: this.speed });
-    return { samples: out.samples, sampleRate: out.sampleRate };
+    // Copy into a V8-managed Float32Array. The native addon returns a Float32Array
+    // backed by C++-allocated "external" memory, which Electron's V8 refuses to
+    // hand back across some boundaries ("External buffers are not allowed").
+    // The copy lives on the JS heap and is no longer external. Cost: one
+    // ~250KB allocation per utterance — negligible for our use case, and the
+    // copy is unavoidable when crossing the IPC boundary anyway.
+    const samples = new Float32Array(out.samples);
+    return { samples, sampleRate: out.sampleRate };
   }
 
   private async initTts(): Promise<OfflineTtsLike> {

@@ -105,11 +105,9 @@ function createNarrationWindow(): BrowserWindow {
   win.on('closed', () => { if (narrationWin === win) narrationWin = null; });
   if (!app.isPackaged) win.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(win, 'narration');
-  win.webContents.once('did-finish-load', () => {
-    // Pre-warm Sherpa so the first real utterance isn't a 1-2s cold start.
-    // Disabled-state services short-circuit warmup() internally.
-    setTimeout(() => { ttsService.warmup?.(); }, 200);
-  });
+  // No warmup with the subprocess engine: warmup() would spawn a Node
+  // subprocess that audibly says "hi" at startup. Per-utterance cold start is
+  // accepted instead. (Long-lived worker is the next iteration if too laggy.)
   narrationWin = win;
   return win;
 }
@@ -127,6 +125,13 @@ function resolveVoiceDir(): string {
   return resolve(app.getAppPath(), 'resources/voices/en_US-amy-medium');
 }
 
+function resolveScriptPath(): string {
+  if (app.isPackaged) {
+    return resolve(process.resourcesPath, 'scripts/tts-speak.mjs');
+  }
+  return resolve(app.getAppPath(), 'scripts/tts-speak.mjs');
+}
+
 const terminal = new TerminalController();
 const browser = new BrowserController();
 const stateMachine = new DemoStateMachine();
@@ -134,8 +139,9 @@ const stateMachine = new DemoStateMachine();
 // instance BEFORE registerAllTools() runs, so the tool context captures the
 // real reference.
 let ttsService: TtsService = createTtsService({
-  voiceDir: '/dev/null', // placeholder; Task 13 wires resolveVoiceDir()
-  disabled: true,        // starts disabled until Task 13 enables it
+  voiceDir: '/dev/null', // placeholder; reassigned in app.whenReady()
+  scriptPath: '/dev/null', // placeholder; reassigned in app.whenReady()
+  disabled: true,        // starts disabled until reassignment enables it
   sendToNarration,
   sendToController,
 });
@@ -321,6 +327,7 @@ app.whenReady().then(async () => {
   performer = new Performer({ browser, terminal });
   ttsService = createTtsService({
     voiceDir: resolveVoiceDir(),
+    scriptPath: resolveScriptPath(),
     disabled: ttsDisabled,
     speed: Number.isFinite(ttsRate) && ttsRate > 0 ? ttsRate : 1.0,
     sendToNarration,

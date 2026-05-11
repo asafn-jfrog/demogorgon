@@ -96,9 +96,11 @@ export class TtsService {
     if (this.heldPcm) {
       const { id, result } = this.heldPcm;
       this.heldPcm = null;
-      this.sendToNarration(this.channelAudio, {
-        kind: 'play', id, samples: result.samples, sampleRate: result.sampleRate,
-      });
+      if (result.samples.length > 0) {
+        this.sendToNarration(this.channelAudio, {
+          kind: 'play', id, samples: result.samples, sampleRate: result.sampleRate,
+        });
+      }
     }
     this.kickWorker();
   }
@@ -146,21 +148,14 @@ export class TtsService {
   }
 
   /**
-   * Fire a tiny synthesis to pay the cold-start cost without emitting any
-   * caption or audio. PCM is discarded. Safe to call multiple times.
-   * Does nothing if the service is disabled.
+   * No-op. Previously fired a tiny synth to pay the cold-start cost up front.
+   * With the subprocess engine, each utterance pays the cold-start cost on its
+   * own process, and a warmup call would either spawn a doomed silent process
+   * or audibly say "hi" at app startup. Both undesired. Kept as a method so
+   * callers and tests don't break.
    */
   warmup(): void {
-    if (this.disabled) return;
-    void this.engine.synthesize('hi').then(
-      () => { this.firstCallSucceeded = true; },
-      err => {
-        if (!this.firstCallSucceeded) {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.disable(msg || 'engine init failure');
-        }
-      },
-    );
+    return;
   }
 
   private kickWorker(): void {
@@ -215,12 +210,17 @@ export class TtsService {
         }
         if (currentState === 'stopped') break;
 
-        this.sendToNarration(this.channelAudio, {
-          kind: 'play',
-          id: item.id,
-          samples: result.samples,
-          sampleRate: result.sampleRate,
-        });
+        // Empty samples is the marker that the engine already played the audio
+        // as a side effect (subprocess engine + afplay). Skip the IPC event so
+        // we don't double-play through the renderer's AudioQueue.
+        if (result.samples.length > 0) {
+          this.sendToNarration(this.channelAudio, {
+            kind: 'play',
+            id: item.id,
+            samples: result.samples,
+            sampleRate: result.sampleRate,
+          });
+        }
       }
     } finally {
       this.workerRunning = false;
