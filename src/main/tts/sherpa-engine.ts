@@ -19,6 +19,7 @@ interface OfflineTtsLike {
 export class SherpaTtsEngine implements TtsEngine {
   private tts: OfflineTtsLike | null = null;
   private initError: Error | null = null;
+  private initPromise: Promise<OfflineTtsLike> | null = null;
   private readonly voiceDir: string;
   private readonly speed: number;
   private readonly fsExists: (path: string) => boolean;
@@ -29,6 +30,17 @@ export class SherpaTtsEngine implements TtsEngine {
     this.fsExists = opts.fsExists ?? existsSync;
   }
 
+  /**
+   * Synthesize `text` to PCM.
+   *
+   * - `signal` is checked only BEFORE the underlying sherpa call. The native
+   *   `generate()` is synchronous and CPU-bound; mid-call cancellation is not
+   *   possible without worker-thread isolation.
+   * - The first call lazily constructs the sherpa TTS instance. If that
+   *   initialization fails, the failure is cached and ALL subsequent calls
+   *   throw the same error (init is non-retryable for the lifetime of this
+   *   instance). `TtsService` reacts by entering its disabled state.
+   */
   async synthesize(text: string, signal?: AbortSignal): Promise<TtsResult> {
     if (signal?.aborted) {
       const err = new Error('aborted');
@@ -36,16 +48,22 @@ export class SherpaTtsEngine implements TtsEngine {
       throw err;
     }
     if (!this.tts && !this.initError) {
+      this.initPromise ??= this.initTts();
       try {
-        this.tts = await this.initTts();
+        this.tts = await this.initPromise;
       } catch (err) {
-        this.initError = err as Error;
+        this.initError = err instanceof Error ? err : new Error(String(err));
       }
     }
     if (this.initError) throw this.initError;
+    if (!this.tts) {
+      // Defensive: unreachable given the guard above, but keeps the type checker
+      // happy without `!` assertions and protects against future refactors.
+      throw new Error('SherpaTtsEngine: TTS instance unexpectedly null after init');
+    }
 
-    const out = this.tts!.generate(text, 0, this.speed);
-    return { samples: out.samples, sampleRate: out.sampleRate ?? this.tts!.sampleRate };
+    const out = this.tts.generate(text, 0, this.speed);
+    return { samples: out.samples, sampleRate: out.sampleRate };
   }
 
   private async initTts(): Promise<OfflineTtsLike> {
