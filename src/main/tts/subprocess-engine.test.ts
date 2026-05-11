@@ -64,6 +64,7 @@ describe('SubprocessTtsEngine', () => {
     const engine = new SubprocessTtsEngine({
       voiceDir: VOICE_DIR,
       scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
       fsExists: () => true,
       spawnFn: makeSpawnFn(child) as any,
     });
@@ -79,6 +80,7 @@ describe('SubprocessTtsEngine', () => {
     const engine = new SubprocessTtsEngine({
       voiceDir: VOICE_DIR,
       scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
       fsExists: () => true,
       spawnFn: makeSpawnFn(child) as any,
     });
@@ -95,6 +97,7 @@ describe('SubprocessTtsEngine', () => {
     const engine = new SubprocessTtsEngine({
       voiceDir: VOICE_DIR,
       scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
       fsExists: () => true,
       spawnFn: spawnFn as any,
     });
@@ -109,6 +112,7 @@ describe('SubprocessTtsEngine', () => {
     const engine = new SubprocessTtsEngine({
       voiceDir: VOICE_DIR,
       scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
       fsExists: () => true,
       spawnFn: makeSpawnFn(child) as any,
     });
@@ -128,6 +132,7 @@ describe('SubprocessTtsEngine', () => {
     const engine = new SubprocessTtsEngine({
       voiceDir: VOICE_DIR,
       scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
       fsExists: () => false,
       spawnFn: vi.fn() as any,
     });

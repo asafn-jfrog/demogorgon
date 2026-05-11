@@ -1,7 +1,46 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { TtsEngine, TtsResult } from './engine';
+
+/**
+ * Locate a vanilla Node.js binary on the system.
+ *
+ * Why not `process.execPath`? Inside Electron, that points at the Electron
+ * binary itself, whose V8 build rejects external buffers (the Float32Array
+ * sherpa-onnx-node returns). ELECTRON_RUN_AS_NODE=1 does NOT help — the V8
+ * guard is baked in regardless of whether Chromium boots. We need an actual
+ * Node binary installed alongside Electron.
+ *
+ * Lookup order: HUMANOIDE_NODE_BIN env override → common Mac install paths
+ * → PATH-relative `node`. Throws if nothing is found.
+ */
+function findNodeBin(): string {
+  const override = process.env['HUMANOIDE_NODE_BIN'];
+  if (override) {
+    if (!existsSync(override)) {
+      throw new Error(`HUMANOIDE_NODE_BIN points at non-existent path: ${override}`);
+    }
+    return override;
+  }
+  const candidates = [
+    '/opt/homebrew/bin/node',
+    '/usr/local/bin/node',
+    '/usr/bin/node',
+  ];
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  const pathEnv = process.env['PATH'] ?? '';
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, 'node');
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error(
+    'Could not find a Node.js binary. Install Node 20+ (e.g. `brew install node`) or set HUMANOIDE_NODE_BIN.',
+  );
+}
 
 export interface SubprocessTtsEngineOptions {
   /** Directory containing model.onnx, tokens.txt, config.json, espeak-ng-data/. */
@@ -41,7 +80,9 @@ export class SubprocessTtsEngine implements TtsEngine {
     this.voiceDir = opts.voiceDir;
     this.scriptPath = opts.scriptPath;
     this.speed = opts.speed ?? 1.0;
-    this.nodeBin = opts.nodeBin ?? process.execPath;
+    // Default: vanilla Node from the user's system (NOT Electron's execPath —
+    // Electron's V8 rejects sherpa's external Float32Array buffers).
+    this.nodeBin = opts.nodeBin ?? findNodeBin();
     this.fsExists = opts.fsExists ?? existsSync;
     this.spawnFn = opts.spawnFn ?? spawn;
   }
@@ -62,15 +103,8 @@ export class SubprocessTtsEngine implements TtsEngine {
     ];
 
     return new Promise<TtsResult>((resolve, reject) => {
-      // `process.execPath` inside Electron points at the Electron binary, which
-      // by default boots Chromium and applies the same external-buffer V8
-      // restriction that made the in-process Sherpa path fail. Setting
-      // ELECTRON_RUN_AS_NODE=1 makes Electron run as a plain Node.js process —
-      // no Chromium, no external-buffer guard.
-      const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
       const child: ChildProcess = this.spawnFn(this.nodeBin, args, {
         stdio: ['ignore', 'ignore', 'pipe'],
-        env,
       });
       let stderr = '';
       let aborted = false;
