@@ -29,6 +29,8 @@ export interface TtsServiceOptions {
 }
 
 export class TtsService {
+  private disabled = false;
+  private firstCallSucceeded = false;
   private queue: QueueItem[] = [];
   private workerRunning = false;
   private state: State = 'running';
@@ -59,6 +61,7 @@ export class TtsService {
    *   the oldest pending item is dropped.
    */
   speak(id: number, text: string): void {
+    if (this.disabled) return;
     if (this.state === 'stopped') return;
     if (this.queue.length + (this.workerRunning ? 1 : 0) >= MAX_TRACKED_UTTERANCES) {
       // Queue is guaranteed non-empty here by the guard above.
@@ -106,7 +109,20 @@ export class TtsService {
     this.sendToNarration(this.channelAudio, { kind: 'stop' });
   }
 
+  disable(reason: string): void {
+    if (this.disabled) return;
+    this.disabled = true;
+    this.queue = [];
+    this.heldPcm = null;
+    if (this.inFlightController) this.inFlightController.abort();
+    this.sendToController(this.channelSystemEvent, {
+      text: `TTS disabled: ${reason}`,
+      level: 'tool',
+    });
+  }
+
   private kickWorker(): void {
+    if (this.disabled) return;
     if (this.workerRunning) return;
     if (this.state !== 'running') return;
     this.workerRunning = true;
@@ -123,17 +139,24 @@ export class TtsService {
         let result: TtsResult | null = null;
         try {
           result = await this.engine.synthesize(item.text, ac.signal);
+          this.firstCallSucceeded = true;
         } catch (err) {
           const aborted = (err instanceof Error && err.name === 'AbortError') || ac.signal.aborted;
           this.inFlightController = null;
           this.inFlightItem = null;
-          if (!aborted) {
-            const msg = err instanceof Error ? err.message : String(err);
-            this.sendToController(this.channelSystemEvent, {
-              text: `tts: synth error for ${item.id}: ${msg}`,
-              level: 'tool',
-            });
+          if (aborted) {
+            continue;
           }
+          if (!this.firstCallSucceeded) {
+            const reason = err instanceof Error ? err.message : String(err);
+            this.disable(reason || 'engine init failure');
+            return;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          this.sendToController(this.channelSystemEvent, {
+            text: `tts: synth error for ${item.id}: ${msg}`,
+            level: 'tool',
+          });
           continue;
         }
         this.inFlightController = null;

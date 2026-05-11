@@ -68,12 +68,13 @@ describe('TtsService — happy path', () => {
 describe('TtsService — synth error recovery', () => {
   it('logs a synth error and the worker continues with the next utterance', async () => {
     const sends = makeSends();
-    // Engine that throws on the first call only.
+    // Engine that throws on the second call only (so firstCallSucceeded=true
+    // and the service doesn't auto-disable).
     let callCount = 0;
     const engine = {
       synthesize: async (text: string) => {
         callCount += 1;
-        if (callCount === 1) throw new Error('boom');
+        if (callCount === 2) throw new Error('boom');
         return { samples: new Float32Array(text.length * 100), sampleRate: 22050 };
       },
     };
@@ -85,13 +86,15 @@ describe('TtsService — synth error recovery', () => {
 
     svc.speak(1, 'first');
     svc.speak(2, 'second');
+    svc.speak(3, 'third');
     await flush(40);
 
+    // First (callCount=1) succeeds. Second (callCount=2) fails. Third succeeds.
     const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
-    expect(playEvents.map(e => e.payload['id'])).toEqual([2]);
+    expect(playEvents.map(e => e.payload['id'])).toEqual([1, 3]);
 
     const errLogs = sends.controller.filter(
-      e => typeof e.payload['text'] === 'string' && (e.payload['text'] as string).includes('synth error for 1'),
+      e => typeof e.payload['text'] === 'string' && (e.payload['text'] as string).includes('synth error for 2'),
     );
     expect(errLogs).toHaveLength(1);
   });
@@ -185,5 +188,46 @@ describe('TtsService — pause / resume / stop', () => {
 
     playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
     expect(playEvents.map(e => e.payload['id'])).toEqual([1]); // emitted on resume
+  });
+});
+
+describe('TtsService — disabled state', () => {
+  it('disables itself when engine throws on first call and emits one warn', async () => {
+    const engine = new FakeTtsEngine({ throwOnFirstSynthesize: true });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+
+    svc.speak(1, 'hi');
+    svc.speak(2, 'there');
+    await flush(20);
+
+    // first call failed → disabled. Second speak() is a no-op.
+    const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(playEvents).toHaveLength(0);
+    const warns = sends.controller.filter(
+      e => typeof e.payload['text'] === 'string' && (e.payload['text'] as string).includes('TTS disabled'),
+    );
+    expect(warns).toHaveLength(1);
+    expect(engine.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  it('disable() programmatic call silences subsequent speak()', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 5 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.disable('test');
+    svc.speak(1, 'hi');
+    await flush(20);
+    const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(playEvents).toHaveLength(0);
+    expect(engine.calls).toHaveLength(0);
   });
 });
