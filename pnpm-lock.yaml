@@ -29,6 +29,9 @@ importers:
       react-dom:
         specifier: ^18.3.0
         version: 18.3.1(react@18.3.1)
+      sherpa-onnx-node:
+        specifier: ^1.13.1
+        version: 1.13.1
       zod:
         specifier: ^3.23.0
         version: 3.25.76
@@ -704,7 +707,7 @@ packages:
     engines: {node: '>= 0.4'}
 
   ee-first@1.1.1:
-    resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
+    resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==, tarball: https://registry.npmjs.org/ee-first/-/ee-first-1.1.1.tgz}
 
   electron-to-chromium@1.5.353:
     resolution: {integrity: sha512-kOrWphBi8TOZyiJZqsgqIle0lw+tzmnQK83pV9dZUd01Nm2POECSyFQMAuarzZdYqQW7FH9RaYOuaRo3h+bQ3w==, tarball: https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.353.tgz}
@@ -827,7 +830,7 @@ packages:
     engines: {node: '>= 18.0.0'}
 
   forwarded@0.2.0:
-    resolution: {integrity: sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==}
+    resolution: {integrity: sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==, tarball: https://registry.npmjs.org/forwarded/-/forwarded-0.2.0.tgz}
     engines: {node: '>= 0.6'}
 
   fresh@2.0.0:
@@ -923,7 +926,7 @@ packages:
     engines: {node: '>= 12'}
 
   ipaddr.js@1.9.1:
-    resolution: {integrity: sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==}
+    resolution: {integrity: sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==, tarball: https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-1.9.1.tgz}
     engines: {node: '>= 0.10'}
 
   is-extendable@0.1.1:
@@ -952,7 +955,7 @@ packages:
     hasBin: true
 
   json-buffer@3.0.1:
-    resolution: {integrity: sha512-4bV5BfR2mqfQTJm+V5tPPdf+ZpuhiIvTuAB5g8kcrXOZpTT/QwwVRWBywX1ozr6lEuPdbHxwaJlm9G6mI2sfSQ==}
+    resolution: {integrity: sha512-4bV5BfR2mqfQTJm+V5tPPdf+ZpuhiIvTuAB5g8kcrXOZpTT/QwwVRWBywX1ozr6lEuPdbHxwaJlm9G6mI2sfSQ==, tarball: https://registry.npmjs.org/json-buffer/-/json-buffer-3.0.1.tgz}
 
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==, tarball: https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz}
@@ -1215,6 +1218,39 @@ packages:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==, tarball: https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz}
     engines: {node: '>=8'}
 
+  sherpa-onnx-darwin-arm64@1.13.1:
+    resolution: {integrity: sha512-EGsNMF5srQgutZ7Fm9LLtpZjWX8DlyC+Et3xR4eoWfsjtt9YBmotBeGOlkssoR7fhMPQtgVsKvZpFt3dW3YYhA==, tarball: https://registry.npmjs.org/sherpa-onnx-darwin-arm64/-/sherpa-onnx-darwin-arm64-1.13.1.tgz}
+    cpu: [arm64]
+    os: [darwin]
+
+  sherpa-onnx-darwin-x64@1.13.1:
+    resolution: {integrity: sha512-yUPHlpuhzjU0wyCGd01GUneIh5rG9OvHBseSv1dnsYjsbkPFBcOmKNlCqJaoPI2w8Rguo6D53iBkG/2QqBp8mA==, tarball: https://registry.npmjs.org/sherpa-onnx-darwin-x64/-/sherpa-onnx-darwin-x64-1.13.1.tgz}
+    cpu: [x64]
+    os: [darwin]
+
+  sherpa-onnx-linux-arm64@1.13.1:
+    resolution: {integrity: sha512-pchaFOZTwWCyhIJg248ZwtmkuILf0Ix1ho/KVHDpz3+yr9y1ka1SluWPeSqBHbidydt5KqsgzSUDg92HqDQD0Q==, tarball: https://registry.npmjs.org/sherpa-onnx-linux-arm64/-/sherpa-onnx-linux-arm64-1.13.1.tgz}
+    cpu: [arm64]
+    os: [linux]
+
+  sherpa-onnx-linux-x64@1.13.1:
+    resolution: {integrity: sha512-OsVa8myeDKpHowHIhxCIIn3RZ0W71oD+IS++FcE/l48G/2QTUKtyBn6t3zR5qw1WxRW3Xeswq0IVR6dPEPKc1g==, tarball: https://registry.npmjs.org/sherpa-onnx-linux-x64/-/sherpa-onnx-linux-x64-1.13.1.tgz}
+    cpu: [x64]
+    os: [linux]
+
+  sherpa-onnx-node@1.13.1:
+    resolution: {integrity: sha512-x/6xM46Da+FnZ587rYAHPLP5PPIphIndg16cZjxSZdBIOW1mU8PPwkf8GyVdG9WMMO71hiTIBBwV6ijFgib0sw==, tarball: https://registry.npmjs.org/sherpa-onnx-node/-/sherpa-onnx-node-1.13.1.tgz}
+
+  sherpa-onnx-win-ia32@1.13.1:
+    resolution: {integrity: sha512-tFBLGXRKDjsZYrCJzVBtS3YxC2UBKyisavtR59dMx6AnrY/C0vjxhf4QHIQGOlLgwgYL2GglnFm1PhyyPMrMMQ==, tarball: https://registry.npmjs.org/sherpa-onnx-win-ia32/-/sherpa-onnx-win-ia32-1.13.1.tgz}
+    cpu: [ia32]
+    os: [win32]
+
+  sherpa-onnx-win-x64@1.13.1:
+    resolution: {integrity: sha512-BLj/P8vUYVwiAl3/mLuMRhTIIZofpjV9xdbf9SuDbTpPX9Iv9SK7kDO1e0Uoag1r07dzwjV6mmaR00Riu9N2EQ==, tarball: https://registry.npmjs.org/sherpa-onnx-win-x64/-/sherpa-onnx-win-x64-1.13.1.tgz}
+    cpu: [x64]
+    os: [win32]
+
   side-channel-list@1.0.1:
     resolution: {integrity: sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==, tarball: https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz}
     engines: {node: '>= 0.4'}
@@ -1319,7 +1355,7 @@ packages:
     engines: {node: '>= 0.8'}
 
   vite-node@2.1.9:
-    resolution: {integrity: sha512-AM9aQ/IPrW/6ENLQg3AGY4K1N2TGZdR5e4gu/MmmR2xR3Ll1+dib+nook92g4TV3PXVyeyxdWwtaCAiUL0hMxA==}
+    resolution: {integrity: sha512-AM9aQ/IPrW/6ENLQg3AGY4K1N2TGZdR5e4gu/MmmR2xR3Ll1+dib+nook92g4TV3PXVyeyxdWwtaCAiUL0hMxA==, tarball: https://registry.npmjs.org/vite-node/-/vite-node-2.1.9.tgz}
     engines: {node: ^18.0.0 || >=20.0.0}
     hasBin: true
 
@@ -2576,6 +2612,33 @@ snapshots:
       shebang-regex: 3.0.0
 
   shebang-regex@3.0.0: {}
+
+  sherpa-onnx-darwin-arm64@1.13.1:
+    optional: true
+
+  sherpa-onnx-darwin-x64@1.13.1:
+    optional: true
+
+  sherpa-onnx-linux-arm64@1.13.1:
+    optional: true
+
+  sherpa-onnx-linux-x64@1.13.1:
+    optional: true
+
+  sherpa-onnx-node@1.13.1:
+    optionalDependencies:
+      sherpa-onnx-darwin-arm64: 1.13.1
+      sherpa-onnx-darwin-x64: 1.13.1
+      sherpa-onnx-linux-arm64: 1.13.1
+      sherpa-onnx-linux-x64: 1.13.1
+      sherpa-onnx-win-ia32: 1.13.1
+      sherpa-onnx-win-x64: 1.13.1
+
+  sherpa-onnx-win-ia32@1.13.1:
+    optional: true
+
+  sherpa-onnx-win-x64@1.13.1:
+    optional: true
 
   side-channel-list@1.0.1:
     dependencies:
