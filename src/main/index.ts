@@ -1,9 +1,12 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { CHANNELS } from '../shared/ipc-contracts';
+import { CHANNELS, TerminalInputSchema } from '../shared/ipc-contracts';
+import { TerminalController } from './surfaces/terminal';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+const terminal = new TerminalController();
 
 type ChannelValue = (typeof CHANNELS)[keyof typeof CHANNELS];
 type ControllerChannel = (typeof CHANNELS)[
@@ -76,6 +79,15 @@ app
     createControllerWindow();
     createViewportWindow();
 
+    terminal.start({
+      onData: chunk => sendToViewport(CHANNELS.TerminalData, { chunk }),
+    });
+
+    ipcMain.on(CHANNELS.TerminalInput, (_e, payload: unknown) => {
+      const parsed = TerminalInputSchema.safeParse(payload);
+      if (parsed.success) terminal.write(parsed.data.chunk);
+    });
+
     // Placeholder IPC handlers — wired up to real handlers in later tasks.
     ipcMain.handle(CHANNELS.ChatSend, async () => undefined);
     ipcMain.handle(CHANNELS.TransportStart, async () => undefined);
@@ -83,6 +95,12 @@ app
     ipcMain.handle(CHANNELS.TransportResume, async () => undefined);
     ipcMain.handle(CHANNELS.TransportStop, async () => undefined);
     ipcMain.handle(CHANNELS.ListRunbooks, async () => []);
+
+    if (viewportWin) {
+      viewportWin.webContents.once('did-finish-load', () => {
+        sendToViewport(CHANNELS.SurfaceSwitch, { surface: 'terminal' });
+      });
+    }
 
     // Dev-only smoke test: send a caption to the viewport ~600ms after boot.
     if (process.env['NODE_ENV'] !== 'production') {
@@ -104,5 +122,6 @@ app
   });
 
 app.on('window-all-closed', () => {
+  terminal.kill();
   if (process.platform !== 'darwin') app.quit();
 });
