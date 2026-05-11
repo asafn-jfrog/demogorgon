@@ -2,6 +2,7 @@ import type { Performer } from '../performer/performer';
 import type { DemoStateMachine } from '../performer/state';
 import type { BrowserController } from '../surfaces/browser';
 import type { TerminalController } from '../surfaces/terminal';
+import type { TtsService } from '../tts';
 
 export interface ToolContext {
   performer: Performer;
@@ -14,4 +15,6 @@ export interface ToolContext {
   switchSurface: (s: 'terminal' | 'browser') => void;
   CHANNELS: Record<string, string>;
   sleep: (ms: number) => Promise<void>;
+  tts: TtsService;
+  nextUtteranceId: () => number;
 }

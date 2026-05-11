@@ -22,6 +22,7 @@ import { AgentCli } from './agent/cli';
 import { startHttpToolServer, type HttpToolServer } from './agent/http-tool-server';
 import { sleep } from './performer/pacing';
 import type { ToolContext } from './mcp/context';
+import { createTtsService, nextUtteranceId, type TtsService } from './tts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -114,6 +115,15 @@ const runbooksDir = process.env['RUNBOOKS_DIR']
 const terminal = new TerminalController();
 const browser = new BrowserController();
 const stateMachine = new DemoStateMachine();
+// Placeholder TTS service (disabled). Task 13 reassigns this with the real
+// instance BEFORE registerAllTools() runs, so the tool context captures the
+// real reference.
+let ttsService: TtsService = createTtsService({
+  voiceDir: '/dev/null', // placeholder; Task 13 wires resolveVoiceDir()
+  disabled: true,        // starts disabled until Task 13 enables it
+  sendToNarration,
+  sendToController,
+});
 const registry = new ToolRegistry();
 const cli = new AgentCli();
 let performer: Performer;
@@ -163,6 +173,8 @@ function buildToolContext(): ToolContext {
     sendToController, sendToViewport, sendToNarration,
     switchSurface,
     CHANNELS, sleep,
+    tts: ttsService,
+    nextUtteranceId,
   };
 }
 
