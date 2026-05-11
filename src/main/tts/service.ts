@@ -33,7 +33,7 @@ export class TtsService {
   private workerRunning = false;
   private state: State = 'running';
   private inFlightController: AbortController | null = null;
-  private inFlightItem: QueueItem | null = null;
+  private inFlightItem: QueueItem | null = null; // TODO: expose for UI progress display
   private heldPcm: { id: number; result: TtsResult } | null = null;
   private engine: TtsEngine;
   private sendToNarration: TtsServiceOptions['sendToNarration'];
@@ -51,6 +51,13 @@ export class TtsService {
     this.holdOnPauseRace = opts.holdOnPauseRace ?? false;
   }
 
+  /**
+   * Enqueue an utterance for synthesis.
+   * - Safe to call while paused: items are queued and processed on resume.
+   * - No-op when the service is stopped or disabled.
+   * - When the in-flight + pending count would exceed MAX_TRACKED_UTTERANCES,
+   *   the oldest pending item is dropped.
+   */
   speak(id: number, text: string): void {
     if (this.state === 'stopped') return;
     if (this.queue.length + (this.workerRunning ? 1 : 0) >= MAX_TRACKED_UTTERANCES) {
@@ -91,6 +98,7 @@ export class TtsService {
   }
 
   stop(): void {
+    if (this.state === 'stopped') return;
     this.state = 'stopped';
     if (this.inFlightController) this.inFlightController.abort();
     this.queue = [];
@@ -131,9 +139,8 @@ export class TtsService {
         this.inFlightController = null;
         this.inFlightItem = null;
 
-        // `await` above may have transitioned us to 'paused' or 'stopped';
-        // cast through the widened union since TS narrows class fields too
-        // aggressively across awaits.
+        // Take a local snapshot: this.state may be mutated by pause()/stop()
+        // callbacks that run before subsequent microtasks resume.
         const currentState = this.state as State;
         if (currentState === 'paused') {
           if (this.holdOnPauseRace) {
