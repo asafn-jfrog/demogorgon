@@ -6,7 +6,12 @@ export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
     build: {
-      lib: { entry: resolve('src/main/index.ts') },
+      rollupOptions: {
+        input: {
+          index: resolve('src/main/index.ts'),
+          'mcp-stdio-runner': resolve('src/main/mcp-stdio-runner.ts'),
+        },
+      },
     },
   },
   preload: {
