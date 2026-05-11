@@ -35,7 +35,7 @@ describe('narrative tools', () => {
     const reg = new ToolRegistry();
     for (const t of narrateTools(h.ctx)) reg.register(t);
     await reg.invoke('narrate', { text: 'hello' });
-    expect(h.viewportEvents[0]?.[1]).toMatchObject({ text: 'hello', verbatim: false });
+    expect(h.narrationEvents[0]?.[1]).toMatchObject({ text: 'hello', verbatim: false });
   });
 
   it('narrate_verbatim sets verbatim=true', async () => {
@@ -43,7 +43,7 @@ describe('narrative tools', () => {
     const reg = new ToolRegistry();
     for (const t of narrateTools(h.ctx)) reg.register(t);
     await reg.invoke('narrate_verbatim', { text: 'verbatim line' });
-    expect(h.viewportEvents[0]?.[1]).toMatchObject({ verbatim: true });
+    expect(h.narrationEvents[0]?.[1]).toMatchObject({ verbatim: true });
   });
 
   it('chat_post sends agent text to controller', async () => {
