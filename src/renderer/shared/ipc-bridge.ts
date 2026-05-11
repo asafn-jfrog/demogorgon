@@ -34,3 +34,13 @@ export function getViewportApi(): ViewportApi {
   if (!w.viewportApi) throw new Error('viewportApi not exposed on this window');
   return w.viewportApi;
 }
+
+export interface NarrationApi {
+  onNarrate: (cb: (text: string, verbatim: boolean) => void) => Unsubscribe;
+}
+
+export function getNarrationApi(): NarrationApi {
+  const w = window as unknown as { narrationApi?: NarrationApi };
+  if (!w.narrationApi) throw new Error('narrationApi not exposed on this window');
+  return w.narrationApi;
+}

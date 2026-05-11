@@ -27,9 +27,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 let controllerWin: BrowserWindow | null = null;
 let viewportWin: BrowserWindow | null = null;
+let narrationWin: BrowserWindow | null = null;
 let toolServer: HttpToolServer | null = null;
 
-function loadRenderer(win: BrowserWindow, name: 'controller' | 'viewport') {
+function loadRenderer(win: BrowserWindow, name: 'controller' | 'viewport' | 'narration') {
   const devUrl = process.env['ELECTRON_RENDERER_URL'];
   if (devUrl) win.loadURL(`${devUrl}/${name}/index.html`);
   else win.loadFile(resolve(__dirname, `../renderer/${name}/index.html`));
@@ -69,6 +70,38 @@ function createViewportWindow() {
   viewportWin.on('closed', () => { viewportWin = null; });
   if (!app.isPackaged) viewportWin.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(viewportWin, 'viewport');
+}
+
+function sendToNarration<T>(channel: string, payload: T): void {
+  if (!narrationWin || narrationWin.isDestroyed()) {
+    narrationWin = createNarrationWindow();
+    narrationWin.webContents.once('did-finish-load', () => {
+      if (narrationWin && !narrationWin.isDestroyed()) {
+        narrationWin.webContents.send(channel, payload);
+      }
+    });
+    return;
+  }
+  narrationWin.webContents.send(channel, payload);
+}
+
+function createNarrationWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1280, height: 260,
+    title: 'agent_humanoide — Narration',
+    backgroundColor: '#0a0a0a',
+    frame: false,
+    webPreferences: {
+      preload: resolve(__dirname, '../preload/narration.mjs'),
+      contextIsolation: true,
+      sandbox: false,
+    },
+  });
+  win.on('closed', () => { if (narrationWin === win) narrationWin = null; });
+  if (!app.isPackaged) win.webContents.openDevTools({ mode: 'detach' });
+  loadRenderer(win, 'narration');
+  narrationWin = win;
+  return win;
 }
 
 const runbooksDir = process.env['RUNBOOKS_DIR']
@@ -124,8 +157,7 @@ function summarizeToolInput(input: unknown): string {
 function buildToolContext(): ToolContext {
   return {
     performer, stateMachine, browser, terminal,
-    sendToController, sendToViewport,
-    sendToNarration: () => { /* wired in Task 3 */ },
+    sendToController, sendToViewport, sendToNarration,
     switchSurface,
     CHANNELS, sleep,
   };
@@ -226,6 +258,7 @@ function whenWebContentsReady(win: BrowserWindow | null): Promise<void> {
 app.whenReady().then(async () => {
   createControllerWindow();
   createViewportWindow();
+  createNarrationWindow();
 
   terminal.start({ onData: chunk => sendToViewport(CHANNELS.TerminalData, { chunk }) });
   if (viewportWin) {
@@ -294,6 +327,7 @@ app.whenReady().then(async () => {
     Promise.all([
       whenWebContentsReady(controllerWin),
       whenWebContentsReady(viewportWin),
+      whenWebContentsReady(narrationWin),
     ])
       .then(async () => {
         console.error(`[main] HUMANOIDE_AUTOSTART=${autostart} — auto-starting demo`);
@@ -312,6 +346,7 @@ app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createControllerWindow();
       createViewportWindow();
+      createNarrationWindow();
     }
   });
 }).catch(err => {

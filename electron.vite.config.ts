@@ -9,7 +9,6 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve('src/main/index.ts'),
-          'mcp-stdio-runner': resolve('src/main/mcp-stdio-runner.ts'),
         },
       },
     },
@@ -21,6 +20,7 @@ export default defineConfig({
         input: {
           controller: resolve('src/preload/controller.ts'),
           viewport: resolve('src/preload/viewport.ts'),
+          narration: resolve('src/preload/narration.ts'),
         },
       },
     },
@@ -33,6 +33,7 @@ export default defineConfig({
         input: {
           controller: resolve('src/renderer/controller/index.html'),
           viewport: resolve('src/renderer/viewport/index.html'),
+          narration: resolve('src/renderer/narration/index.html'),
         },
       },
     },
