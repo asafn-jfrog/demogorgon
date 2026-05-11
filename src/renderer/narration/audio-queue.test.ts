@@ -78,6 +78,12 @@ describe('AudioQueue', () => {
     // next source (id 2) starts; the cut-off one is not restarted
     expect(env.sources[1]!.started).toBe(true);
     expect(env.sources.length).toBe(2);
+
+    // Item 1 (cut off by pause) is NOT restarted on resume — only item 2 plays.
+    expect(env.sources[0]!.started).toBe(true); // it started before pause
+    expect(env.sources[0]!.stopped).toBe(true); // it was stopped by pause
+    // Crucially, no additional source for item 1 is created.
+    expect(env.sources.length).toBe(2);
   });
 
   it('clear empties pending queue and stops current', () => {

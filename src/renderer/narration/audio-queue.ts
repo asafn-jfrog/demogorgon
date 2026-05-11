@@ -15,14 +15,13 @@ interface ContextLike {
 export class AudioQueue {
   private pending: AudioQueueItem[] = [];
   private currentSource: AudioBufferSourceNode | null = null;
-  private playing = false;
   private paused = false;
 
   constructor(private ctx: ContextLike) {}
 
   enqueue(item: AudioQueueItem): void {
     this.pending.push(item);
-    if (!this.paused) this.advance();
+    if (!this.paused && !this.currentSource) this.advance();
   }
 
   pause(): void {
@@ -32,7 +31,7 @@ export class AudioQueue {
 
   resume(): void {
     this.paused = false;
-    void this.ctx.resume?.();
+    void this.ctx.resume();
     this.advance();
   }
 
@@ -51,16 +50,15 @@ export class AudioQueue {
       // ignore if not started yet
     }
     this.currentSource = null;
-    this.playing = false;
   }
 
   private advance(): void {
-    if (this.playing) return;
+    if (this.currentSource) return;
     if (this.paused) return;
     const next = this.pending.shift();
     if (!next) return;
 
-    if (this.ctx.state === 'suspended') void this.ctx.resume?.();
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
 
     const buffer = this.ctx.createBuffer(1, next.samples.length, next.sampleRate);
     // Some test stubs don't implement copyToChannel; fall back to getChannelData mutation.
@@ -78,12 +76,10 @@ export class AudioQueue {
     src.buffer = buffer;
     src.connect(this.ctx.destination);
     src.onended = () => {
-      this.playing = false;
       this.currentSource = null;
       if (!this.paused) this.advance();
     };
     src.start();
     this.currentSource = src;
-    this.playing = true;
   }
 }
