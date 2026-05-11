@@ -94,6 +94,13 @@ export const CHANNELS = {
   ViewportUrlUpdate: 'viewport:url:update',
   // Main → narration
   NarrationCaption: 'narration:caption',
+  NarrationAudio: 'narration:audio',
   // Viewport → main
   TerminalInput: 'viewport:terminal:input',
 } as const;
+
+export type NarrationAudioPayload =
+  | { kind: 'play'; id: number; samples: Float32Array; sampleRate: number }
+  | { kind: 'pause' }
+  | { kind: 'resume' }
+  | { kind: 'stop' };
