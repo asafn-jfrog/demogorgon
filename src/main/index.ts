@@ -75,14 +75,17 @@ function createViewportWindow() {
 function sendToNarration<T>(channel: string, payload: T): void {
   if (!narrationWin || narrationWin.isDestroyed()) {
     narrationWin = createNarrationWindow();
-    narrationWin.webContents.once('did-finish-load', () => {
-      if (narrationWin && !narrationWin.isDestroyed()) {
-        narrationWin.webContents.send(channel, payload);
+  }
+  const win = narrationWin;
+  if (win.webContents.isLoading()) {
+    win.webContents.once('did-finish-load', () => {
+      if (!win.isDestroyed()) {
+        win.webContents.send(channel, payload);
       }
     });
     return;
   }
-  narrationWin.webContents.send(channel, payload);
+  win.webContents.send(channel, payload);
 }
 
 function createNarrationWindow(): BrowserWindow {

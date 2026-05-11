@@ -9,6 +9,17 @@ interface Caption {
 
 const FADE_MS = 300;
 
+const animationStyles = `
+@keyframes humanoide_caption_fade_in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes humanoide_caption_fade_out {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+`;
+
 export function App() {
   const [current, setCurrent] = useState<Caption | null>(null);
   const [previous, setPrevious] = useState<Caption | null>(null);
@@ -40,16 +51,21 @@ export function App() {
     fontSize: 'clamp(32px, 4.5vw, 48px)',
     lineHeight: 1.3,
     color: '#f3f4f6',
-    transition: `opacity ${FADE_MS}ms ease-in-out`,
     whiteSpace: 'pre-wrap',
   };
 
   return (
     <div style={{ position: 'relative', height: '100%', background: '#0a0a0a' }}>
+      <style>{animationStyles}</style>
       {previous && (
         <div
           key={`prev-${previous.id}`}
-          style={{ ...baseStyle, opacity: 0, fontWeight: previous.verbatim ? 700 : 500 }}
+          style={{
+            ...baseStyle,
+            fontWeight: previous.verbatim ? 700 : 500,
+            opacity: 0,
+            animation: `humanoide_caption_fade_out ${FADE_MS}ms ease-in-out forwards`,
+          }}
         >
           {previous.text}
         </div>
@@ -57,7 +73,12 @@ export function App() {
       {current && (
         <div
           key={`cur-${current.id}`}
-          style={{ ...baseStyle, opacity: 1, fontWeight: current.verbatim ? 700 : 500 }}
+          style={{
+            ...baseStyle,
+            fontWeight: current.verbatim ? 700 : 500,
+            opacity: 1,
+            animation: `humanoide_caption_fade_in ${FADE_MS}ms ease-in-out`,
+          }}
         >
           {current.text}
         </div>
