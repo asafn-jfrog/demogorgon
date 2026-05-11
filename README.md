@@ -7,19 +7,36 @@ See `docs/superpowers/specs/2026-05-11-agent-humanoide-design.md` for the design
 ## Requirements
 
 - macOS, Node 20+, pnpm
-- `claude` (Claude Code) installed and authenticated, OR `cursor-agent` (Cursor CLI)
+- `claude` (Claude Code) installed and authenticated
+- `bash` and `curl` (used by the per-session tool wrapper)
 
 ## Setup
 
 ```bash
 pnpm install
-cp .env.example .env   # optional — pick LLM_PROVIDER and RUNBOOKS_DIR
+cp .env.example .env   # optional — set RUNBOOKS_DIR
+pnpm setup-voice    # downloads the default TTS voice (~60MB) to resources/voices/
 ```
 
 ## Run (dev)
 
 ```bash
 pnpm dev
+```
+
+Optional environment flags:
+
+- `RUNBOOKS_DIR=/path/to/runbooks` — override the runbook directory.
+- `HUMANOIDE_AUTOSTART=1` — automatically run the first runbook on launch (skips the ▶ Start click).
+- `HUMANOIDE_AUTOSTART=<runbook-id>` — autostart a specific runbook by id.
+- `HUMANOIDE_TTS_DISABLED=1` — skip TTS init; narration is text-only (today's behavior).
+- `HUMANOIDE_TTS_VOICE=/abs/path/to/voice-dir` — override the default Piper voice directory.
+- `HUMANOIDE_TTS_RATE=1.1` — speech rate; `>1` faster, `<1` slower. Default `1.0`.
+
+Example:
+
+```bash
+HUMANOIDE_AUTOSTART=example-cnn-headline pnpm dev
 ```
 
 Two windows open:
@@ -75,10 +92,25 @@ pnpm build         # full electron-vite build
 
 ## Architecture in 30 seconds
 
-- **Main process** hosts: `TerminalController` (node-pty), `BrowserController` (Chromium `BrowserView` driven via CDP), `Performer` (paces typing + cursor tween + abort), `DemoStateMachine` (idle/starting/running/paused/stopped/done/errored), `ToolRegistry` (MCP tool list), and an `AgentCli` wrapper that spawns `claude` or `cursor-agent` in stream-json mode.
+- **Main process** hosts: `TerminalController` (node-pty), `BrowserController` (Chromium `BrowserView` driven via CDP), `Performer` (paces typing + cursor tween + abort), `DemoStateMachine` (idle/starting/running/paused/stopped/done/errored), `ToolRegistry` (the action surface), and an `AgentCli` wrapper that spawns `claude` in stream-json mode.
 - **Two renderers**: Controller (chat + transport) and Viewport (full-bleed surface + narration caption). IPC carries a `target: 'controller' | 'viewport'` discriminator.
-- **CLI integration**: a tiny `mcp-stdio-runner.js` subprocess bridges the LLM CLI's MCP stdio interface to a Unix socket served by the main process — where the in-app `ToolRegistry` runs.
+- **Tool dispatch**: the main process exposes a tiny HTTP server on `127.0.0.1:<random>`. Each session gets a `bin/humanoide` bash wrapper (prepended to `PATH`) which POSTs to `http://127.0.0.1:$HUMANOIDE_PORT/tool/<name>`. The agent calls actions via its native Bash tool, e.g. `humanoide narrate '{"text":"Hi"}'`.
+
+## Hearing the narration in Zoom / Meet / Teams
+
+The Narration window plays TTS audio through your default system output. When
+you screen-share the Narration window, enable **Share computer sound**
+(Zoom: "Share Sound" checkbox in the share dialog; Meet/Teams: equivalent
+"Share audio" toggle). Participants hear the narration as system audio in
+parallel with your real microphone — no virtual audio device required.
+
+If TTS fails to initialize (missing voice files, native module unavailable),
+the demo runs identically to before: captions only, no audio. A one-time
+warning appears in the Controller event log.
 
 ## Scope
 
-This is a POC. Out of scope: voice (TTS/STT), single-window fallback, recording/replay, native Mac app control beyond browser/terminal, code-signing, multi-demo concurrency.
+This is a POC. TTS (Piper-format VITS via sherpa-onnx-node) is in scope as of this iteration.
+Still out of scope: STT/voice prompts, virtual mic routing, single-window
+fallback, recording/replay, native Mac app control beyond browser/terminal,
+code-signing, multi-demo concurrency.
