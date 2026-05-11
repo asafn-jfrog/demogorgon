@@ -4,11 +4,16 @@ import { dirname, resolve } from 'node:path';
 import { CHANNELS, TerminalInputSchema } from '../shared/ipc-contracts';
 import { TerminalController } from './surfaces/terminal';
 import { BrowserController } from './surfaces/browser';
+import { listRunbooks } from './runbook/loader';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const terminal = new TerminalController();
 const browser = new BrowserController();
+
+const runbooksDir = process.env['RUNBOOKS_DIR']
+  ? resolve(process.cwd(), process.env['RUNBOOKS_DIR'])
+  : resolve(process.cwd(), 'runbooks');
 
 type ChannelValue = (typeof CHANNELS)[keyof typeof CHANNELS];
 type ControllerChannel = (typeof CHANNELS)[
@@ -111,7 +116,7 @@ app
     ipcMain.handle(CHANNELS.TransportPause, async () => undefined);
     ipcMain.handle(CHANNELS.TransportResume, async () => undefined);
     ipcMain.handle(CHANNELS.TransportStop, async () => undefined);
-    ipcMain.handle(CHANNELS.ListRunbooks, async () => []);
+    ipcMain.handle(CHANNELS.ListRunbooks, async () => listRunbooks(runbooksDir));
 
     if (viewportWin) {
       viewportWin.webContents.once('did-finish-load', () => switchSurface('terminal'));
