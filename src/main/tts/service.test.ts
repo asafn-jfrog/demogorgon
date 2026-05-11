@@ -96,3 +96,94 @@ describe('TtsService — synth error recovery', () => {
     expect(errLogs).toHaveLength(1);
   });
 });
+
+describe('TtsService — pause / resume / stop', () => {
+  it('pause aborts in-flight synth and freezes the queue', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 80 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.speak(1, 'one');
+    svc.speak(2, 'two');
+    await flush(20);
+    svc.pause();
+    await flush(120);
+
+    const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(playEvents).toHaveLength(0);
+    const pauseEvents = sends.narration.filter(e => e.payload['kind'] === 'pause');
+    expect(pauseEvents).toHaveLength(1);
+  });
+
+  it('resume drains the pending queue, skipping the cut-off in-flight item', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 30 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.speak(1, 'one');
+    svc.speak(2, 'two');
+    await flush(5);          // worker has picked up 1, still synthesizing
+    svc.pause();
+    await flush(40);
+    svc.resume();
+    await flush(80);
+
+    const ids = sends.narration
+      .filter(e => e.payload['kind'] === 'play')
+      .map(e => e.payload['id']);
+    expect(ids).toEqual([2]); // 1 was cut off and is NOT replayed
+    const resumeEvents = sends.narration.filter(e => e.payload['kind'] === 'resume');
+    expect(resumeEvents).toHaveLength(1);
+  });
+
+  it('stop aborts in-flight and flushes the queue', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 50 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.speak(1, 'a');
+    svc.speak(2, 'b');
+    svc.speak(3, 'c');
+    await flush(10);
+    svc.stop();
+    await flush(120);
+
+    const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(playEvents).toHaveLength(0);
+    const stopEvents = sends.narration.filter(e => e.payload['kind'] === 'stop');
+    expect(stopEvents).toHaveLength(1);
+  });
+
+  it('pause-during-synth holds the resolved PCM and emits it on resume', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 20 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+      holdOnPauseRace: true,
+    });
+    svc.speak(1, 'one');
+    // pause just before synth resolves, after engine call started
+    setTimeout(() => svc.pause(), 18);
+    await flush(40);
+
+    let playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(playEvents).toHaveLength(0); // held
+
+    svc.resume();
+    await flush(20);
+
+    playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(playEvents.map(e => e.payload['id'])).toEqual([1]); // emitted on resume
+  });
+});

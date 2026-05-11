@@ -12,22 +12,35 @@ interface QueueItem {
   text: string;
 }
 
+type State = 'running' | 'paused' | 'stopped';
+
 export interface TtsServiceOptions {
   engine: TtsEngine;
   sendToNarration: (channel: string, payload: unknown) => void;
   sendToController: (channel: string, payload: unknown) => void;
   channelNarrationAudio?: string;
   channelSystemEvent?: string;
+  /**
+   * If true, when `pause()` is called while a synth is in-flight AND it
+   * later resolves successfully, the PCM is held and emitted on `resume()`
+   * instead of being dropped. Default false (in-flight is aborted).
+   */
+  holdOnPauseRace?: boolean;
 }
 
 export class TtsService {
   private queue: QueueItem[] = [];
   private workerRunning = false;
+  private state: State = 'running';
+  private inFlightController: AbortController | null = null;
+  private inFlightItem: QueueItem | null = null;
+  private heldPcm: { id: number; result: TtsResult } | null = null;
   private engine: TtsEngine;
   private sendToNarration: TtsServiceOptions['sendToNarration'];
   private sendToController: TtsServiceOptions['sendToController'];
   private channelAudio: string;
   private channelSystemEvent: string;
+  private holdOnPauseRace: boolean;
 
   constructor(opts: TtsServiceOptions) {
     this.engine = opts.engine;
@@ -35,12 +48,12 @@ export class TtsService {
     this.sendToController = opts.sendToController;
     this.channelAudio = opts.channelNarrationAudio ?? 'narration:audio';
     this.channelSystemEvent = opts.channelSystemEvent ?? 'controller:system-event';
+    this.holdOnPauseRace = opts.holdOnPauseRace ?? false;
   }
 
   speak(id: number, text: string): void {
-    // Total tracked = pending queue + in-flight (1 if worker is running).
-    const inFlight = this.workerRunning ? 1 : 0;
-    if (this.queue.length + inFlight >= MAX_TRACKED_UTTERANCES) {
+    if (this.state === 'stopped') return;
+    if (this.queue.length + (this.workerRunning ? 1 : 0) >= MAX_TRACKED_UTTERANCES) {
       // Queue is guaranteed non-empty here by the guard above.
       const dropped = this.queue.shift()!;
       this.sendToController(this.channelSystemEvent, {
@@ -52,27 +65,84 @@ export class TtsService {
     this.kickWorker();
   }
 
+  pause(): void {
+    if (this.state !== 'running') return;
+    this.state = 'paused';
+    // When holdOnPauseRace is set, we let the in-flight synth complete so its
+    // PCM can be retained for replay on resume(). Otherwise we abort it.
+    if (!this.holdOnPauseRace && this.inFlightController) {
+      this.inFlightController.abort();
+    }
+    this.sendToNarration(this.channelAudio, { kind: 'pause' });
+  }
+
+  resume(): void {
+    if (this.state !== 'paused') return;
+    this.state = 'running';
+    this.sendToNarration(this.channelAudio, { kind: 'resume' });
+    if (this.heldPcm) {
+      const { id, result } = this.heldPcm;
+      this.heldPcm = null;
+      this.sendToNarration(this.channelAudio, {
+        kind: 'play', id, samples: result.samples, sampleRate: result.sampleRate,
+      });
+    }
+    this.kickWorker();
+  }
+
+  stop(): void {
+    this.state = 'stopped';
+    if (this.inFlightController) this.inFlightController.abort();
+    this.queue = [];
+    this.heldPcm = null;
+    this.sendToNarration(this.channelAudio, { kind: 'stop' });
+  }
+
   private kickWorker(): void {
     if (this.workerRunning) return;
+    if (this.state !== 'running') return;
     this.workerRunning = true;
     void this.drain();
   }
 
   private async drain(): Promise<void> {
     try {
-      while (this.queue.length > 0) {
+      while (this.state === 'running' && this.queue.length > 0) {
         const item = this.queue.shift()!;
-        let result: TtsResult;
+        this.inFlightItem = item;
+        const ac = new AbortController();
+        this.inFlightController = ac;
+        let result: TtsResult | null = null;
         try {
-          result = await this.engine.synthesize(item.text);
+          result = await this.engine.synthesize(item.text, ac.signal);
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.sendToController(this.channelSystemEvent, {
-            text: `tts: synth error for ${item.id}: ${msg}`,
-            level: 'tool',
-          });
+          const aborted = (err instanceof Error && err.name === 'AbortError') || ac.signal.aborted;
+          this.inFlightController = null;
+          this.inFlightItem = null;
+          if (!aborted) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.sendToController(this.channelSystemEvent, {
+              text: `tts: synth error for ${item.id}: ${msg}`,
+              level: 'tool',
+            });
+          }
           continue;
         }
+        this.inFlightController = null;
+        this.inFlightItem = null;
+
+        // `await` above may have transitioned us to 'paused' or 'stopped';
+        // cast through the widened union since TS narrows class fields too
+        // aggressively across awaits.
+        const currentState = this.state as State;
+        if (currentState === 'paused') {
+          if (this.holdOnPauseRace) {
+            this.heldPcm = { id: item.id, result };
+          }
+          break;
+        }
+        if (currentState === 'stopped') break;
+
         this.sendToNarration(this.channelAudio, {
           kind: 'play',
           id: item.id,
