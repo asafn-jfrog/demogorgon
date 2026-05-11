@@ -19,6 +19,7 @@ function cleanEnv(): Record<string, string> {
 
 export class TerminalController {
   private pty: IPty | null = null;
+  private sinks = new Set<(chunk: string) => void>();
 
   start(opts: TerminalControllerOptions): void {
     if (this.pty) return;
@@ -30,9 +31,20 @@ export class TerminalController {
       cwd: opts.cwd ?? process.env['HOME'] ?? process.cwd(),
       env: cleanEnv(),
     });
-    this.pty.onData(chunk => opts.onData(chunk));
+    this.pty.onData(chunk => {
+      opts.onData(chunk);
+      for (const sink of this.sinks) sink(chunk);
+    });
     const onExit = opts.onExit;
     if (onExit) this.pty.onExit(({ exitCode }) => onExit(exitCode));
+  }
+
+  /** Subscribe to incoming PTY data. Returns an unsubscribe. */
+  addSink(fn: (chunk: string) => void): () => void {
+    this.sinks.add(fn);
+    return () => {
+      this.sinks.delete(fn);
+    };
   }
 
   write(chunk: string): void {
