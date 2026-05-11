@@ -129,6 +129,24 @@ export class TtsService {
     });
   }
 
+  /**
+   * Fire a tiny synthesis to pay the cold-start cost without emitting any
+   * caption or audio. PCM is discarded. Safe to call multiple times.
+   * Does nothing if the service is disabled.
+   */
+  warmup(): void {
+    if (this.disabled) return;
+    void this.engine.synthesize('hi').then(
+      () => { this.firstCallSucceeded = true; },
+      err => {
+        if (!this.firstCallSucceeded) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.disable(msg || 'engine init failure');
+        }
+      },
+    );
+  }
+
   private kickWorker(): void {
     if (this.disabled) return;
     if (this.workerRunning) return;

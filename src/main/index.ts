@@ -99,11 +99,17 @@ function createNarrationWindow(): BrowserWindow {
       preload: resolve(__dirname, '../preload/narration.mjs'),
       contextIsolation: true,
       sandbox: false,
+      autoplayPolicy: 'no-user-gesture-required',
     },
   });
   win.on('closed', () => { if (narrationWin === win) narrationWin = null; });
   if (!app.isPackaged) win.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(win, 'narration');
+  win.webContents.once('did-finish-load', () => {
+    // Pre-warm Sherpa so the first real utterance isn't a 1-2s cold start.
+    // Disabled-state services short-circuit warmup() internally.
+    setTimeout(() => { ttsService.warmup?.(); }, 200);
+  });
   narrationWin = win;
   return win;
 }
@@ -111,6 +117,15 @@ function createNarrationWindow(): BrowserWindow {
 const runbooksDir = process.env['RUNBOOKS_DIR']
   ? resolve(process.cwd(), process.env['RUNBOOKS_DIR'])
   : resolve(process.cwd(), 'runbooks');
+
+function resolveVoiceDir(): string {
+  const fromEnv = process.env['HUMANOIDE_TTS_VOICE'];
+  if (fromEnv) return fromEnv;
+  if (app.isPackaged) {
+    return resolve(process.resourcesPath, 'voices/en_US-amy-medium');
+  }
+  return resolve(app.getAppPath(), 'resources/voices/en_US-amy-medium');
+}
 
 const terminal = new TerminalController();
 const browser = new BrowserController();
@@ -124,6 +139,8 @@ let ttsService: TtsService = createTtsService({
   sendToNarration,
   sendToController,
 });
+const ttsRate = Number(process.env['HUMANOIDE_TTS_RATE'] ?? '1.0');
+const ttsDisabled = process.env['HUMANOIDE_TTS_DISABLED'] === '1';
 const registry = new ToolRegistry();
 const cli = new AgentCli();
 let performer: Performer;
@@ -136,6 +153,22 @@ function switchSurface(s: 'terminal' | 'browser') {
 }
 
 stateMachine.subscribe(snap => sendToController(CHANNELS.StateUpdate, snap));
+
+let lastTtsStatus: 'running' | 'paused' | 'stopped' | 'other' = 'other';
+stateMachine.subscribe(snap => {
+  if (snap.status === 'paused' && lastTtsStatus !== 'paused') {
+    ttsService.pause();
+    lastTtsStatus = 'paused';
+  } else if (snap.status === 'running' && lastTtsStatus === 'paused') {
+    ttsService.resume();
+    lastTtsStatus = 'running';
+  } else if (snap.status === 'stopped' || snap.status === 'done' || snap.status === 'errored') {
+    ttsService.stop();
+    lastTtsStatus = 'stopped';
+  } else if (snap.status === 'running') {
+    lastTtsStatus = 'running';
+  }
+});
 
 function summarizeToolResult(content: unknown): { text: string; isError: boolean } {
   let text: string;
@@ -281,6 +314,13 @@ app.whenReady().then(async () => {
   }
 
   performer = new Performer({ browser, terminal });
+  ttsService = createTtsService({
+    voiceDir: resolveVoiceDir(),
+    disabled: ttsDisabled,
+    speed: Number.isFinite(ttsRate) && ttsRate > 0 ? ttsRate : 1.0,
+    sendToNarration,
+    sendToController,
+  });
   registerAllTools();
 
   toolServer = await startHttpToolServer(registry);
