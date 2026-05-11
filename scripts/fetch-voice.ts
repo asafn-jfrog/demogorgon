@@ -87,7 +87,8 @@ async function main(): Promise<void> {
   process.stdout.write('✓ voice ready\n');
 }
 
-main().catch(err => {
-  process.stderr.write(`✗ setup-voice failed: ${err.message}\n`);
+main().catch((err: unknown) => {
+  const msg = err instanceof Error ? err.message : String(err);
+  process.stderr.write(`✗ setup-voice failed: ${msg}\n`);
   process.exit(1);
 });
