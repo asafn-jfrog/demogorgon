@@ -1,9 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
-import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { unlink } from 'node:fs/promises';
 import { CHANNELS, TerminalInputSchema } from '../shared/ipc-contracts';
 import { TerminalController } from './surfaces/terminal';
 import { BrowserController } from './surfaces/browser';
@@ -18,11 +15,11 @@ import { stepMarkerTool } from './mcp/tools/step-marker';
 import { endDemoTool } from './mcp/tools/end-demo';
 import { terminalTools } from './mcp/tools/terminal';
 import { browserTools } from './mcp/tools/browser';
-import { zodToJsonSchema } from './mcp/zod-json-schema';
 import { listRunbooks, loadRunbookById } from './runbook/loader';
 import { parseRunbook } from './runbook/parser';
 import { writeSession } from './agent/session';
 import { AgentCli } from './agent/cli';
+import { startHttpToolServer, type HttpToolServer } from './agent/http-tool-server';
 import { sleep } from './performer/pacing';
 import type { ToolContext } from './mcp/context';
 
@@ -30,8 +27,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 let controllerWin: BrowserWindow | null = null;
 let viewportWin: BrowserWindow | null = null;
-let mcpSocketServer: net.Server | null = null;
-let socketPath: string | null = null;
+let toolServer: HttpToolServer | null = null;
 
 function loadRenderer(win: BrowserWindow, name: 'controller' | 'viewport') {
   const devUrl = process.env['ELECTRON_RENDERER_URL'];
@@ -53,11 +49,12 @@ function createControllerWindow() {
   controllerWin = new BrowserWindow({
     width: 900, height: 700, title: 'agent_humanoide — Controller', backgroundColor: '#0f1115',
     webPreferences: {
-      preload: resolve(__dirname, '../preload/controller.js'),
+      preload: resolve(__dirname, '../preload/controller.mjs'),
       contextIsolation: true, sandbox: false,
     },
   });
   controllerWin.on('closed', () => { controllerWin = null; });
+  if (!app.isPackaged) controllerWin.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(controllerWin, 'controller');
 }
 
@@ -65,18 +62,18 @@ function createViewportWindow() {
   viewportWin = new BrowserWindow({
     width: 1280, height: 720, title: 'agent_humanoide — Viewport', backgroundColor: '#0a0a0a',
     webPreferences: {
-      preload: resolve(__dirname, '../preload/viewport.js'),
+      preload: resolve(__dirname, '../preload/viewport.mjs'),
       contextIsolation: true, sandbox: false,
     },
   });
   viewportWin.on('closed', () => { viewportWin = null; });
+  if (!app.isPackaged) viewportWin.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(viewportWin, 'viewport');
 }
 
 const runbooksDir = process.env['RUNBOOKS_DIR']
   ? resolve(process.cwd(), process.env['RUNBOOKS_DIR'])
   : resolve(process.cwd(), 'runbooks');
-const provider: 'claude' | 'cursor' = process.env['LLM_PROVIDER'] === 'cursor' ? 'cursor' : 'claude';
 
 const terminal = new TerminalController();
 const browser = new BrowserController();
@@ -94,10 +91,42 @@ function switchSurface(s: 'terminal' | 'browser') {
 
 stateMachine.subscribe(snap => sendToController(CHANNELS.StateUpdate, snap));
 
+function summarizeToolResult(content: unknown): { text: string; isError: boolean } {
+  let text: string;
+  let isError = false;
+  if (content === null || content === undefined) text = '<no content>';
+  else if (typeof content === 'string') text = content;
+  else if (Array.isArray(content)) {
+    const parts: string[] = [];
+    for (const c of content as Array<Record<string, unknown>>) {
+      if (c && typeof c === 'object' && typeof c['text'] === 'string') parts.push(c['text']);
+    }
+    text = parts.join(' ') || JSON.stringify(content);
+  } else {
+    try { text = JSON.stringify(content); } catch { text = String(content); }
+  }
+  if (/error|fail|not\s+found|invalid/i.test(text)) isError = true;
+  if (text.length > 200) text = text.slice(0, 197) + '…';
+  return { text, isError };
+}
+
+function summarizeToolInput(input: unknown): string {
+  if (input === null || input === undefined) return '()';
+  if (typeof input !== 'object') return `(${String(input)})`;
+  try {
+    const json = JSON.stringify(input);
+    return json.length > 120 ? `(${json.slice(0, 117)}…)` : `(${json})`;
+  } catch {
+    return '(…)';
+  }
+}
+
 function buildToolContext(): ToolContext {
   return {
     performer, stateMachine, browser, terminal,
-    sendToController, sendToViewport, switchSurface,
+    sendToController, sendToViewport,
+    sendToNarration: () => { /* wired in Task 3 */ },
+    switchSurface,
     CHANNELS, sleep,
   };
 }
@@ -114,43 +143,83 @@ function registerAllTools() {
   for (const t of browserTools(ctx)) registry.register(t);
 }
 
-function startMcpSocketServer(path: string): Promise<void> {
-  return new Promise(resolveStart => {
-    mcpSocketServer = net.createServer(socket => {
-      let buf = '';
-      socket.on('data', async chunk => {
-        buf += chunk.toString('utf8');
-        let idx: number;
-        while ((idx = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, idx).trim();
-          buf = buf.slice(idx + 1);
-          if (!line) continue;
-          let msg: { id?: string; method?: string; params?: { name?: string; arguments?: unknown } };
-          try { msg = JSON.parse(line); } catch { continue; }
-          const id = msg.id ?? '';
-          try {
-            if (msg.method === 'tools/list') {
-              const tools = registry.list().map(t => ({
-                name: t.name,
-                description: t.description,
-                inputSchema: zodToJsonSchema(t.inputSchema),
-              }));
-              socket.write(JSON.stringify({ id, result: { tools } }) + '\n');
-            } else if (msg.method === 'tools/call') {
-              const name = msg.params?.name ?? '';
-              const args = msg.params?.arguments ?? {};
-              const result = await registry.invoke(name, args);
-              socket.write(JSON.stringify({ id, result }) + '\n');
-            } else {
-              socket.write(JSON.stringify({ id, error: `Unknown method: ${msg.method ?? ''}` }) + '\n');
-            }
-          } catch (err) {
-            socket.write(JSON.stringify({ id, error: String(err) }) + '\n');
-          }
-        }
-      });
+async function startDemo(requestedId: string | undefined): Promise<void> {
+  const startResult = stateMachine.dispatch({ type: 'start' });
+  if (startResult === 'ignored') return;
+  try {
+    const list = await listRunbooks(runbooksDir);
+    if (list.length === 0) {
+      sendToController(CHANNELS.SystemEvent, { text: `No runbooks found in ${runbooksDir}`, level: 'error' });
+      stateMachine.dispatch({ type: 'error', message: 'No runbooks found' });
+      return;
+    }
+    const targetId = requestedId && list.some(r => r.id === requestedId) ? requestedId : list[0]!.id;
+    const { raw } = await loadRunbookById(runbooksDir, targetId);
+    const parsed = parseRunbook(raw);
+    const session = await writeSession(process.cwd(), parsed);
+    switchSurface(parsed.frontmatter.surface);
+    if (parsed.frontmatter.surface === 'browser' && parsed.frontmatter.start_url) {
+      try {
+        await browser.goto(parsed.frontmatter.start_url);
+        await browser.injectCursorOverlay();
+      } catch (navErr) {
+        sendToController(CHANNELS.SystemEvent, {
+          text: `start_url navigation failed: ${String(navErr)} — the agent can retry from chat`,
+          level: 'error',
+        });
+      }
+    } else if (parsed.frontmatter.surface === 'terminal' && parsed.frontmatter.start_command) {
+      terminal.write(parsed.frontmatter.start_command + '\r');
+    }
+    if (!toolServer) throw new Error('tool server not initialised');
+    console.error(`[main] start demo id=${targetId} surface=${parsed.frontmatter.surface} sessionDir=${session.dir}`);
+    sendToController(CHANNELS.SystemEvent, {
+      text: `spawning claude (cwd=${session.dir}, port=${toolServer.port})`,
+      level: 'state',
     });
-    mcpSocketServer.listen(path, () => resolveStart());
+    cli.start({
+      cwd: session.dir,
+      extraEnv: {
+        HUMANOIDE_PORT: String(toolServer.port),
+        PATH: `${session.binDir}:${process.env['PATH'] ?? ''}`,
+      },
+      onEvent: e => {
+        if (e.type === 'assistant') {
+          sendToController(CHANNELS.ChatAgentText, { text: e.text });
+        } else if (e.type === 'tool_use') {
+          const argsSummary = summarizeToolInput(e.input);
+          sendToController(CHANNELS.SystemEvent, { text: `→ ${e.name}${argsSummary}`, level: 'tool' });
+        } else if (e.type === 'result') {
+          const summary = summarizeToolResult(e.content);
+          const level = summary.isError ? 'error' : 'tool';
+          sendToController(CHANNELS.SystemEvent, { text: `← ${summary.text}`, level });
+        } else if (e.type === 'system') {
+          sendToController(CHANNELS.SystemEvent, { text: e.message, level: 'tool' });
+        }
+      },
+      onExit: code => {
+        sendToController(CHANNELS.SystemEvent, { text: `CLI exited (${code})`, level: 'state' });
+        const s = stateMachine.status;
+        if (s === 'running' || s === 'paused' || s === 'starting') {
+          stateMachine.dispatch({ type: 'end' });
+        }
+      },
+    });
+    stateMachine.dispatch({ type: 'ready' });
+    const beginMsg = 'Begin the demo now. Execute the runbook embedded in your preamble, step by step, by invoking `humanoide <tool> \'<json>\'` via the Bash tool.';
+    sendToController(CHANNELS.SystemEvent, { text: `→ user: ${beginMsg}`, level: 'state' });
+    cli.send(beginMsg);
+  } catch (err) {
+    stateMachine.dispatch({ type: 'error', message: String(err) });
+    sendToController(CHANNELS.SystemEvent, { text: String(err), level: 'error' });
+  }
+}
+
+function whenWebContentsReady(win: BrowserWindow | null): Promise<void> {
+  return new Promise(resolve => {
+    if (!win) return resolve();
+    if (!win.webContents.isLoading()) return resolve();
+    win.webContents.once('did-finish-load', () => resolve());
   });
 }
 
@@ -167,10 +236,8 @@ app.whenReady().then(async () => {
   performer = new Performer({ browser, terminal });
   registerAllTools();
 
-  socketPath = join(tmpdir(), `humanoide-mcp-${process.pid}.sock`);
-  // Defensive: remove stale socket if a prior run crashed.
-  try { await unlink(socketPath); } catch { /* ok */ }
-  await startMcpSocketServer(socketPath);
+  toolServer = await startHttpToolServer(registry);
+  console.error(`[main] tool server listening on http://127.0.0.1:${toolServer.port}`);
 
   ipcMain.on(CHANNELS.TerminalInput, (_e, payload: unknown) => {
     const parsed = TerminalInputSchema.safeParse(payload);
@@ -180,53 +247,10 @@ app.whenReady().then(async () => {
   ipcMain.handle(CHANNELS.ListRunbooks, async () => listRunbooks(runbooksDir));
 
   ipcMain.handle(CHANNELS.TransportStart, async (_e, payload: unknown) => {
-    const startResult = stateMachine.dispatch({ type: 'start' });
-    if (startResult === 'ignored') return;
-    try {
-      const list = await listRunbooks(runbooksDir);
-      if (list.length === 0) {
-        sendToController(CHANNELS.SystemEvent, { text: `No runbooks found in ${runbooksDir}`, level: 'error' });
-        stateMachine.dispatch({ type: 'error', message: 'No runbooks found' });
-        return;
-      }
-      const reqId = typeof (payload as { runbookId?: unknown })?.runbookId === 'string'
-        ? (payload as { runbookId: string }).runbookId
-        : undefined;
-      const targetId = reqId && list.some(r => r.id === reqId) ? reqId : list[0]!.id;
-      const { raw } = await loadRunbookById(runbooksDir, targetId);
-      const parsed = parseRunbook(raw);
-      const session = await writeSession(process.cwd(), parsed, provider);
-      switchSurface(parsed.frontmatter.surface);
-      if (parsed.frontmatter.surface === 'browser' && parsed.frontmatter.start_url) {
-        await browser.goto(parsed.frontmatter.start_url);
-        await browser.injectCursorOverlay();
-      } else if (parsed.frontmatter.surface === 'terminal' && parsed.frontmatter.start_command) {
-        terminal.write(parsed.frontmatter.start_command + '\r');
-      }
-      if (!socketPath) throw new Error('MCP socket not initialised');
-      cli.start({
-        provider,
-        cwd: session.dir,
-        mcpServerCommand: ['node', resolve(__dirname, 'mcp-stdio-runner.js')],
-        extraEnv: { HUMANOIDE_MCP_SOCKET: socketPath },
-        onEvent: e => {
-          if (e.type === 'assistant') sendToController(CHANNELS.ChatAgentText, { text: e.text });
-          else if (e.type === 'system') sendToController(CHANNELS.SystemEvent, { text: e.message, level: 'tool' });
-        },
-        onExit: code => {
-          sendToController(CHANNELS.SystemEvent, { text: `CLI exited (${code})`, level: 'state' });
-          const s = stateMachine.status;
-          if (s === 'running' || s === 'paused' || s === 'starting') {
-            stateMachine.dispatch({ type: 'end' });
-          }
-        },
-      });
-      stateMachine.dispatch({ type: 'ready' });
-      cli.send('Begin the demo following runbook.md.');
-    } catch (err) {
-      stateMachine.dispatch({ type: 'error', message: String(err) });
-      sendToController(CHANNELS.SystemEvent, { text: String(err), level: 'error' });
-    }
+    const reqId = typeof (payload as { runbookId?: unknown })?.runbookId === 'string'
+      ? (payload as { runbookId: string }).runbookId
+      : undefined;
+    await startDemo(reqId);
   });
 
   ipcMain.handle(CHANNELS.TransportPause, async () => {
@@ -250,11 +274,38 @@ app.whenReady().then(async () => {
   ipcMain.handle(CHANNELS.ChatSend, async (_e, payload: unknown) => {
     const p = payload as { text?: unknown };
     if (typeof p?.text !== 'string') return;
-    if (cli.isRunning()) cli.send(p.text);
+    if (cli.isRunning()) {
+      sendToController(CHANNELS.SystemEvent, { text: `→ user: ${p.text}`, level: 'state' });
+      cli.send(p.text);
+    }
   });
 
   if (viewportWin) {
     viewportWin.webContents.once('did-finish-load', () => switchSurface('terminal'));
+  }
+
+  // Autostart: if HUMANOIDE_AUTOSTART is set (truthy value or runbook id),
+  // automatically begin the demo once both renderers have loaded. Useful for
+  // troubleshooting and kiosk-style runs.
+  const autostart = process.env['HUMANOIDE_AUTOSTART'];
+  if (autostart && autostart !== '0' && autostart.toLowerCase() !== 'false') {
+    const requestedId =
+      autostart === '1' || autostart.toLowerCase() === 'true' ? undefined : autostart;
+    Promise.all([
+      whenWebContentsReady(controllerWin),
+      whenWebContentsReady(viewportWin),
+    ])
+      .then(async () => {
+        console.error(`[main] HUMANOIDE_AUTOSTART=${autostart} — auto-starting demo`);
+        sendToController(CHANNELS.SystemEvent, {
+          text: `autostart: HUMANOIDE_AUTOSTART=${autostart}`,
+          level: 'state',
+        });
+        await startDemo(requestedId);
+      })
+      .catch(err => {
+        console.error('[main] autostart failed:', err);
+      });
   }
 
   app.on('activate', () => {
@@ -272,9 +323,6 @@ app.on('window-all-closed', () => {
   cli.stop();
   terminal.kill();
   browser.detach();
-  mcpSocketServer?.close();
-  if (socketPath) {
-    unlink(socketPath).catch(() => { /* ok */ });
-  }
+  toolServer?.close().catch(() => { /* ok */ });
   if (process.platform !== 'darwin') app.quit();
 });

@@ -8,6 +8,7 @@ import type { ToolContext } from '../src/main/mcp/context';
 function makeCtx() {
   const controllerEvents: Array<[string, unknown]> = [];
   const viewportEvents: Array<[string, unknown]> = [];
+  const narrationEvents: Array<[string, unknown]> = [];
   let switched: 'terminal' | 'browser' | null = null;
   const ctx: ToolContext = {
     performer: {} as any,
@@ -16,6 +17,7 @@ function makeCtx() {
     terminal: {} as any,
     sendToController: (ch, p) => { controllerEvents.push([ch, p]); },
     sendToViewport: (ch, p) => { viewportEvents.push([ch, p]); },
+    sendToNarration: (ch, p) => { narrationEvents.push([ch, p]); },
     switchSurface: s => { switched = s; },
     CHANNELS: {
       Narrate: 'viewport:narrate',
@@ -24,7 +26,7 @@ function makeCtx() {
     },
     sleep: async () => {},
   };
-  return { ctx, controllerEvents, viewportEvents, getSwitched: () => switched };
+  return { ctx, controllerEvents, viewportEvents, narrationEvents, getSwitched: () => switched };
 }
 
 describe('narrative tools', () => {

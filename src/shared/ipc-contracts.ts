@@ -87,6 +87,8 @@ export const CHANNELS = {
   SurfaceSwitch: 'viewport:surface:switch',
   TerminalData: 'viewport:terminal:data',
   CursorMove: 'viewport:cursor:move',
+  // Main → narration
+  NarrationCaption: 'narration:caption',
   // Viewport → main
   TerminalInput: 'viewport:terminal:input',
 } as const;

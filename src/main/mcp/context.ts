@@ -10,6 +10,7 @@ export interface ToolContext {
   terminal: TerminalController;
   sendToController: (channel: string, payload: unknown) => void;
   sendToViewport: (channel: string, payload: unknown) => void;
+  sendToNarration: (channel: string, payload: unknown) => void;
   switchSurface: (s: 'terminal' | 'browser') => void;
   CHANNELS: Record<string, string>;
   sleep: (ms: number) => Promise<void>;
