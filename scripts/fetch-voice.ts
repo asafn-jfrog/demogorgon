@@ -1,90 +1,110 @@
 #!/usr/bin/env node
-import { mkdirSync, createWriteStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, createWriteStream, existsSync, statSync, renameSync, rmSync, mkdtempSync, readdirSync, lstatSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { execFileSync } from 'node:child_process';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-const BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium';
-
-interface Asset {
-  url: string;
-  filename: string;
-  minBytes: number;
-  optional?: boolean;
-}
-
-const ASSETS: Asset[] = [
-  { url: `${BASE}/en_US-amy-medium.onnx`,      filename: 'model.onnx',  minBytes: 40 * 1024 * 1024 },
-  { url: `${BASE}/en_US-amy-medium.onnx.json`, filename: 'config.json', minBytes: 1024 },
-];
-
+// sherpa-onnx's bundled Piper voice. Includes the model with sherpa-required
+// ONNX metadata, the canonical tokens.txt, and the espeak-ng-data directory
+// needed for English text → phoneme conversion at runtime.
+const BUNDLE_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-amy-medium.tar.bz2';
+const BUNDLE_MIN_BYTES = 60 * 1024 * 1024;
+const ARCHIVE_TOP = 'vits-piper-en_US-amy-medium';
 const DEST = join(__dirname, '..', 'resources', 'voices', 'en_US-amy-medium');
 
-async function fetchTo(url: string, outPath: string): Promise<boolean> {
+interface DestFile {
+  name: string;
+  minBytes: number;
+  fromArchiveName: string;
+}
+
+const DEST_FILES: DestFile[] = [
+  { name: 'model.onnx',  fromArchiveName: 'en_US-amy-medium.onnx',       minBytes: 40 * 1024 * 1024 },
+  { name: 'config.json', fromArchiveName: 'en_US-amy-medium.onnx.json',  minBytes: 1024 },
+  { name: 'tokens.txt',  fromArchiveName: 'tokens.txt',                  minBytes: 100 },
+];
+
+function isFileOk(p: string, minBytes: number): boolean {
+  if (!existsSync(p)) return false;
+  return statSync(p).size >= minBytes;
+}
+
+function isDirOk(p: string): boolean {
+  if (!existsSync(p)) return false;
+  return lstatSync(p).isDirectory() && readdirSync(p).length > 0;
+}
+
+function destAlreadyComplete(): boolean {
+  for (const f of DEST_FILES) {
+    if (!isFileOk(join(DEST, f.name), f.minBytes)) return false;
+  }
+  if (!isDirOk(join(DEST, 'espeak-ng-data'))) return false;
+  return true;
+}
+
+async function fetchTo(url: string, outPath: string): Promise<void> {
   process.stdout.write(`fetching ${url}\n  → ${outPath}\n`);
   const res = await fetch(url);
-  if (res.status === 404) {
-    process.stdout.write(`  (not found on server — will derive locally if needed)\n`);
-    return false;
-  }
   if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for ${url}`);
   const body = Readable.fromWeb(res.body as any);
   mkdirSync(dirname(outPath), { recursive: true });
   await pipeline(body, createWriteStream(outPath));
-  return true;
-}
-
-function isOk(outPath: string, minBytes: number): boolean {
-  if (!existsSync(outPath)) return false;
-  return statSync(outPath).size >= minBytes;
-}
-
-async function deriveTokens(configPath: string, tokensPath: string): Promise<void> {
-  const cfg = JSON.parse(readFileSync(configPath, 'utf8')) as {
-    phoneme_id_map?: Record<string, number[] | number>;
-  };
-  const map = cfg.phoneme_id_map ?? {};
-  const lines: string[] = [];
-  for (const [tok, idOrIds] of Object.entries(map)) {
-    const id = Array.isArray(idOrIds) ? idOrIds[0] : idOrIds;
-    if (id === undefined) continue;
-    lines.push(`${tok} ${id}`);
-  }
-  if (lines.length === 0) {
-    throw new Error('config.json missing phoneme_id_map — cannot derive tokens.txt');
-  }
-  mkdirSync(dirname(tokensPath), { recursive: true });
-  await pipeline(Readable.from([lines.join('\n') + '\n']), createWriteStream(tokensPath));
-  process.stdout.write(`derived tokens.txt → ${tokensPath}\n`);
 }
 
 async function main(): Promise<void> {
-  for (const a of ASSETS) {
-    const out = join(DEST, a.filename);
-    if (isOk(out, a.minBytes)) {
-      process.stdout.write(`skip (already present): ${a.filename}\n`);
-      continue;
-    }
-    await fetchTo(a.url, out);
-    if (!isOk(out, a.minBytes)) throw new Error(`downloaded ${a.filename} too small`);
+  if (destAlreadyComplete()) {
+    process.stdout.write('skip (voice already complete): resources/voices/en_US-amy-medium/\n');
+    return;
   }
 
-  // tokens.txt: try the remote first (some voices ship it), else derive from config.json
-  const tokensPath = join(DEST, 'tokens.txt');
-  if (!existsSync(tokensPath)) {
-    const remote = `${BASE}/tokens.txt`;
-    const fetched = await fetchTo(remote, tokensPath).catch(() => false);
-    if (!fetched || !existsSync(tokensPath)) {
-      await deriveTokens(join(DEST, 'config.json'), tokensPath);
-    }
-  } else {
-    process.stdout.write(`skip (already present): tokens.txt\n`);
-  }
+  const work = mkdtempSync(join(tmpdir(), 'humanoide-voice-'));
+  const tarPath = join(work, 'voice.tar.bz2');
+  try {
+    await fetchTo(BUNDLE_URL, tarPath);
+    if (!isFileOk(tarPath, BUNDLE_MIN_BYTES)) throw new Error('downloaded archive is too small');
 
-  process.stdout.write('✓ voice ready\n');
+    process.stdout.write(`extracting via tar -xjf …\n`);
+    execFileSync('tar', ['-xjf', tarPath, '-C', work], { stdio: 'inherit' });
+
+    const extractedRoot = join(work, ARCHIVE_TOP);
+    if (!existsSync(extractedRoot)) throw new Error(`expected ${extractedRoot} after extraction`);
+
+    mkdirSync(DEST, { recursive: true });
+
+    // Move and rename voice files into DEST.
+    for (const f of DEST_FILES) {
+      const from = join(extractedRoot, f.fromArchiveName);
+      const to = join(DEST, f.name);
+      if (existsSync(to)) rmSync(to, { force: true });
+      renameSync(from, to);
+    }
+
+    // Move espeak-ng-data dir wholesale.
+    const espeakFrom = join(extractedRoot, 'espeak-ng-data');
+    const espeakTo = join(DEST, 'espeak-ng-data');
+    if (existsSync(espeakTo)) rmSync(espeakTo, { recursive: true, force: true });
+    renameSync(espeakFrom, espeakTo);
+
+    // Sanity-check the destination layout.
+    for (const f of DEST_FILES) {
+      if (!isFileOk(join(DEST, f.name), f.minBytes)) {
+        throw new Error(`post-move check failed: ${f.name}`);
+      }
+    }
+    if (!isDirOk(join(DEST, 'espeak-ng-data'))) {
+      throw new Error('post-move check failed: espeak-ng-data dir');
+    }
+
+    process.stdout.write('✓ voice ready\n');
+  } finally {
+    // Best-effort cleanup of the temp dir.
+    try { rmSync(work, { recursive: true, force: true }); } catch {}
+  }
 }
 
 main().catch((err: unknown) => {

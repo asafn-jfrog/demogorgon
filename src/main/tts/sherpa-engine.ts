@@ -12,7 +12,7 @@ export interface SherpaTtsEngineOptions {
 }
 
 interface OfflineTtsLike {
-  generate(text: string, sid?: number, speed?: number): { samples: Float32Array; sampleRate: number };
+  generate(opts: { text: string; sid?: number; speed?: number }): { samples: Float32Array; sampleRate: number };
   sampleRate: number;
 }
 
@@ -62,7 +62,7 @@ export class SherpaTtsEngine implements TtsEngine {
       throw new Error('SherpaTtsEngine: TTS instance unexpectedly null after init');
     }
 
-    const out = this.tts.generate(text, 0, this.speed);
+    const out = this.tts.generate({ text, sid: 0, speed: this.speed });
     return { samples: out.samples, sampleRate: out.sampleRate };
   }
 
@@ -70,9 +70,15 @@ export class SherpaTtsEngine implements TtsEngine {
     const model = join(this.voiceDir, 'model.onnx');
     const tokens = join(this.voiceDir, 'tokens.txt');
     const config = join(this.voiceDir, 'config.json');
-    if (!this.fsExists(model) || !this.fsExists(tokens) || !this.fsExists(config)) {
+    const espeakDir = join(this.voiceDir, 'espeak-ng-data');
+    if (
+      !this.fsExists(model) ||
+      !this.fsExists(tokens) ||
+      !this.fsExists(config) ||
+      !this.fsExists(espeakDir)
+    ) {
       throw new Error(
-        `TTS voice not found at ${this.voiceDir}. Run: pnpm setup-voice`,
+        `TTS voice not found at ${this.voiceDir} (need model.onnx, tokens.txt, config.json, espeak-ng-data/). Run: pnpm setup-voice`,
       );
     }
     const sherpa = (await import('sherpa-onnx-node')) as {
@@ -83,7 +89,7 @@ export class SherpaTtsEngine implements TtsEngine {
     if (!Ctor) throw new Error('sherpa-onnx-node: OfflineTts constructor not found');
     return new Ctor({
       model: {
-        vits: { model, tokens, dataDir: this.voiceDir },
+        vits: { model, tokens, dataDir: espeakDir },
         debug: false,
         provider: 'cpu',
       },
