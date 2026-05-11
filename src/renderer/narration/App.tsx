@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getNarrationApi } from '../shared/ipc-bridge';
+import { AudioQueue } from './audio-queue';
+import type { NarrationAudioPayload } from '../../shared/ipc-contracts';
 
 interface Caption {
   text: string;
@@ -28,7 +30,18 @@ export function App() {
   useEffect(() => {
     let counter = 0;
     const api = getNarrationApi();
-    return api.onNarrate((text, verbatim) => {
+
+    const AudioContextCtor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextCtor) {
+      // Not in a browser-like env; renderer should always have it, but be defensive.
+      return api.onNarrate(handleNarrate);
+    }
+    const audioCtx = new AudioContextCtor();
+    const queue = new AudioQueue(audioCtx);
+
+    function handleNarrate(text: string, verbatim: boolean) {
       counter += 1;
       const next: Caption = { text, verbatim, id: counter };
       setCurrent(prev => {
@@ -38,7 +51,31 @@ export function App() {
         }, FADE_MS);
         return next;
       });
+    }
+
+    const offNarrate = api.onNarrate(handleNarrate);
+    const offAudio = api.onAudio((payload: NarrationAudioPayload) => {
+      switch (payload.kind) {
+        case 'play':
+          queue.enqueue({ id: payload.id, samples: payload.samples, sampleRate: payload.sampleRate });
+          break;
+        case 'pause':
+          queue.pause();
+          break;
+        case 'resume':
+          queue.resume();
+          break;
+        case 'stop':
+          queue.clear();
+          break;
+      }
     });
+
+    return () => {
+      offNarrate();
+      offAudio();
+      void audioCtx.close();
+    };
   }, []);
 
   const baseStyle: React.CSSProperties = {

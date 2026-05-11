@@ -1,6 +1,6 @@
 // Typed accessors for the contextBridge-exposed APIs. Renderer components
 // should import these helpers rather than touching window.*Api directly.
-import type { RunbookListItem } from '../../shared/ipc-contracts';
+import type { NarrationAudioPayload, RunbookListItem } from '../../shared/ipc-contracts';
 
 export type Unsubscribe = () => void;
 
@@ -37,6 +37,7 @@ export function getViewportApi(): ViewportApi {
 
 export interface NarrationApi {
   onNarrate: (cb: (text: string, verbatim: boolean) => void) => Unsubscribe;
+  onAudio: (cb: (payload: NarrationAudioPayload) => void) => Unsubscribe;
 }
 
 export function getNarrationApi(): NarrationApi {
