@@ -25,12 +25,16 @@ export function TopBar() {
     return off;
   }, []);
 
-  const safeCall = (op: 'start' | 'pause' | 'resume' | 'stop') => () => {
+  const safeCall = (op: 'pause' | 'resume' | 'stop') => () => {
     try {
       getControllerApi()[op]().catch(() => { /* surface UI errors later if needed */ });
     } catch { /* bridge not yet ready */ }
   };
-  const start = safeCall('start');
+  const start = () => {
+    try {
+      getControllerApi().start(selected || undefined).catch(() => { /* surface UI errors later */ });
+    } catch { /* bridge not yet ready */ }
+  };
   const pause = safeCall('pause');
   const resume = safeCall('resume');
   const stop = safeCall('stop');

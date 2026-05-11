@@ -37,8 +37,23 @@ socket.on('data', chunk => {
   }
 });
 
+function rejectAllPending(reason: string): void {
+  for (const [, p] of pending) p.reject(new Error(reason));
+  pending.clear();
+}
+
+socket.on('error', err => {
+  rejectAllPending(`MCP socket error: ${err.message}`);
+});
+
+socket.on('close', () => {
+  rejectAllPending('MCP socket closed by main process');
+  process.exit(0);
+});
+
 function rpc<T>(method: string, params: unknown): Promise<T> {
   return new Promise((resolve, reject) => {
+    if (socket.destroyed) return reject(new Error('MCP socket is closed'));
     const id = Math.random().toString(36).slice(2);
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
     socket.write(JSON.stringify({ id, method, params }) + '\n');

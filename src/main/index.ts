@@ -18,6 +18,7 @@ import { stepMarkerTool } from './mcp/tools/step-marker';
 import { endDemoTool } from './mcp/tools/end-demo';
 import { terminalTools } from './mcp/tools/terminal';
 import { browserTools } from './mcp/tools/browser';
+import { zodToJsonSchema } from './mcp/zod-json-schema';
 import { listRunbooks, loadRunbookById } from './runbook/loader';
 import { parseRunbook } from './runbook/parser';
 import { writeSession } from './agent/session';
@@ -130,7 +131,9 @@ function startMcpSocketServer(path: string): Promise<void> {
           try {
             if (msg.method === 'tools/list') {
               const tools = registry.list().map(t => ({
-                name: t.name, description: t.description,
+                name: t.name,
+                description: t.description,
+                inputSchema: zodToJsonSchema(t.inputSchema),
               }));
               socket.write(JSON.stringify({ id, result: { tools } }) + '\n');
             } else if (msg.method === 'tools/call') {
@@ -176,18 +179,21 @@ app.whenReady().then(async () => {
 
   ipcMain.handle(CHANNELS.ListRunbooks, async () => listRunbooks(runbooksDir));
 
-  ipcMain.handle(CHANNELS.TransportStart, async () => {
+  ipcMain.handle(CHANNELS.TransportStart, async (_e, payload: unknown) => {
     const startResult = stateMachine.dispatch({ type: 'start' });
     if (startResult === 'ignored') return;
     try {
       const list = await listRunbooks(runbooksDir);
-      const first = list[0];
-      if (!first) {
+      if (list.length === 0) {
         sendToController(CHANNELS.SystemEvent, { text: `No runbooks found in ${runbooksDir}`, level: 'error' });
         stateMachine.dispatch({ type: 'error', message: 'No runbooks found' });
         return;
       }
-      const { raw } = await loadRunbookById(runbooksDir, first.id);
+      const reqId = typeof (payload as { runbookId?: unknown })?.runbookId === 'string'
+        ? (payload as { runbookId: string }).runbookId
+        : undefined;
+      const targetId = reqId && list.some(r => r.id === reqId) ? reqId : list[0]!.id;
+      const { raw } = await loadRunbookById(runbooksDir, targetId);
       const parsed = parseRunbook(raw);
       const session = await writeSession(process.cwd(), parsed, provider);
       switchSurface(parsed.frontmatter.surface);

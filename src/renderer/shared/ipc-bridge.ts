@@ -6,7 +6,7 @@ export type Unsubscribe = () => void;
 
 export interface ControllerApi {
   sendChat: (text: string) => Promise<void>;
-  start: () => Promise<void>;
+  start: (runbookId?: string) => Promise<void>;
   pause: () => Promise<void>;
   resume: () => Promise<void>;
   stop: () => Promise<void>;

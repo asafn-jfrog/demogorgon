@@ -11,7 +11,7 @@ function on<P>(channel: string, cb: (payload: P) => void): Unsubscribe {
 
 contextBridge.exposeInMainWorld('controllerApi', {
   sendChat: (text: string) => ipcRenderer.invoke(CHANNELS.ChatSend, { text }),
-  start: () => ipcRenderer.invoke(CHANNELS.TransportStart, {}),
+  start: (runbookId?: string) => ipcRenderer.invoke(CHANNELS.TransportStart, runbookId ? { runbookId } : {}),
   pause: () => ipcRenderer.invoke(CHANNELS.TransportPause, {}),
   resume: () => ipcRenderer.invoke(CHANNELS.TransportResume, {}),
   stop: () => ipcRenderer.invoke(CHANNELS.TransportStop, {}),
