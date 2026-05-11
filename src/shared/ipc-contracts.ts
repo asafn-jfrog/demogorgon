@@ -55,6 +55,11 @@ export const CursorMoveSchema = z.object({
 });
 export type CursorMove = z.infer<typeof CursorMoveSchema>;
 
+export const ViewportUrlUpdateSchema = z.object({
+  url: z.string(),
+});
+export type ViewportUrlUpdate = z.infer<typeof ViewportUrlUpdateSchema>;
+
 export const RunbookListItemSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -86,6 +91,7 @@ export const CHANNELS = {
   SurfaceSwitch: 'viewport:surface:switch',
   TerminalData: 'viewport:terminal:data',
   CursorMove: 'viewport:cursor:move',
+  ViewportUrlUpdate: 'viewport:url:update',
   // Main → narration
   NarrationCaption: 'narration:caption',
   // Viewport → main

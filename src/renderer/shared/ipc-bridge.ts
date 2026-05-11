@@ -19,6 +19,7 @@ export interface ControllerApi {
 export interface ViewportApi {
   onSurfaceSwitch: (cb: (s: 'browser' | 'terminal') => void) => Unsubscribe;
   onTerminalData: (cb: (chunk: string) => void) => Unsubscribe;
+  onUrlUpdate: (cb: (url: string) => void) => Unsubscribe;
   sendTerminalInput: (chunk: string) => void;
 }
 

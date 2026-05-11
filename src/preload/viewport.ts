@@ -14,5 +14,7 @@ contextBridge.exposeInMainWorld('viewportApi', {
     on<{ surface: 'browser' | 'terminal' }>(CHANNELS.SurfaceSwitch, p => cb(p.surface)),
   onTerminalData: (cb: (chunk: string) => void): Unsubscribe =>
     on<{ chunk: string }>(CHANNELS.TerminalData, p => cb(p.chunk)),
+  onUrlUpdate: (cb: (url: string) => void): Unsubscribe =>
+    on<{ url: string }>(CHANNELS.ViewportUrlUpdate, p => cb(p.url)),
   sendTerminalInput: (chunk: string) => ipcRenderer.send(CHANNELS.TerminalInput, { chunk }),
 });

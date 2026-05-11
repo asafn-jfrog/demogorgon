@@ -1,6 +1,9 @@
 // TODO: BrowserView is deprecated in Electron 30+. Migrate to WebContentsView / BaseWindow
 // when we step Electron forward beyond the current ^32 pin.
 import { BrowserWindow, BrowserView, type WebContents } from 'electron';
+import { CHANNELS } from '../../shared/ipc-contracts';
+
+const ADDRESS_BAR_HEIGHT = 36;
 
 export interface BrowserClickByText {
   visibleText: string;
@@ -61,12 +64,19 @@ export class BrowserController {
     this.view.webContents.on('did-finish-load', () => {
       this.injectCursorOverlay().catch(() => { /* page may have unloaded */ });
     });
+    const pushUrl = (url: string) => {
+      if (this.host && !this.host.isDestroyed()) {
+        this.host.webContents.send(CHANNELS.ViewportUrlUpdate, { url });
+      }
+    };
+    this.view.webContents.on('did-navigate', (_e, url) => pushUrl(url));
+    this.view.webContents.on('did-navigate-in-page', (_e, url) => pushUrl(url));
   }
 
   private resizeToHost(): void {
     if (!this.view || !this.host) return;
     const { width, height } = this.host.getBounds();
-    this.view.setBounds({ x: 0, y: 0, width, height });
+    this.view.setBounds({ x: 0, y: ADDRESS_BAR_HEIGHT, width, height: height - ADDRESS_BAR_HEIGHT });
     this.view.setAutoResize({ width: true, height: true });
   }
 
