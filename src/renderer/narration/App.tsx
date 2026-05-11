@@ -18,6 +18,7 @@ const animationStyles = `
   from { opacity: 1; }
   to   { opacity: 0; }
 }
+.humanoide-drag-handle { -webkit-app-region: drag; }
 `;
 
 export function App() {
@@ -57,6 +58,10 @@ export function App() {
   return (
     <div style={{ position: 'relative', height: '100%', background: '#0a0a0a' }}>
       <style>{animationStyles}</style>
+      <div
+        className="humanoide-drag-handle"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 24, zIndex: 2 }}
+      />
       {previous && (
         <div
           key={`prev-${previous.id}`}
