@@ -7,37 +7,96 @@ export type StreamEvent =
   | { type: 'result'; tool_use_id?: string; content: unknown }
   | { type: 'system'; message: string };
 
-export function parseStreamJsonLine(line: string): StreamEvent | null {
+type ContentBlock = Record<string, unknown>;
+
+function readBlocks(value: unknown): ContentBlock[] {
+  if (!value || typeof value !== 'object') return [];
+  const message = (value as { message?: unknown }).message;
+  if (!message || typeof message !== 'object') return [];
+  const content = (message as { content?: unknown }).content;
+  return Array.isArray(content) ? (content as ContentBlock[]) : [];
+}
+
+function blockToEvents(block: ContentBlock): StreamEvent[] {
+  if (block['type'] === 'text' && typeof block['text'] === 'string') {
+    return [{ type: 'assistant', text: block['text'] }];
+  }
+  if (block['type'] === 'tool_use' && typeof block['name'] === 'string') {
+    return [{ type: 'tool_use', name: block['name'], input: block['input'] }];
+  }
+  if (block['type'] === 'tool_result') {
+    const out: StreamEvent = { type: 'result', content: block['content'] };
+    if (typeof block['tool_use_id'] === 'string') out.tool_use_id = block['tool_use_id'];
+    return [out];
+  }
+  if (block['type'] === 'thinking' && typeof block['thinking'] === 'string') {
+    const t = block['thinking'];
+    const trunc = t.length > 240 ? t.slice(0, 237) + '…' : t;
+    return [{ type: 'system', message: `[thinking] ${trunc}` }];
+  }
+  if (typeof block['type'] === 'string') {
+    return [{ type: 'system', message: `[?block:${block['type']}]` }];
+  }
+  return [];
+}
+
+/**
+ * Parse one line of Claude Code's `--output-format stream-json`. Handles:
+ * - `assistant`/`user` with `message.content[]` blocks (text, tool_use, tool_result)
+ * - `system` with optional `subtype`
+ * - `result` summary line at end of session
+ * - Legacy flat shapes (kept for backwards compat with older mocked tests)
+ */
+export function parseStreamJsonLine(line: string): StreamEvent[] {
   let obj: unknown;
   try {
     obj = JSON.parse(line);
   } catch {
-    return null;
+    return [];
   }
-  if (!obj || typeof obj !== 'object') return null;
-  const o = obj as { type?: unknown; [key: string]: unknown };
-  if (typeof o.type !== 'string') return null;
-  if (o.type === 'assistant' && typeof o['text'] === 'string') {
-    return { type: 'assistant', text: o['text'] };
+  if (!obj || typeof obj !== 'object') return [];
+  const o = obj as Record<string, unknown>;
+  if (typeof o['type'] !== 'string') return [];
+
+  if (o['type'] === 'assistant') {
+    const blocks = readBlocks(o);
+    if (blocks.length > 0) return blocks.flatMap(blockToEvents);
+    if (typeof o['text'] === 'string') return [{ type: 'assistant', text: o['text'] }];
+    return [];
   }
-  if (o.type === 'tool_use' && typeof o['name'] === 'string') {
-    return { type: 'tool_use', name: o['name'], input: o['input'] };
+
+  if (o['type'] === 'user') {
+    return readBlocks(o).flatMap(blockToEvents);
   }
-  if (o.type === 'result') {
-    const out: StreamEvent = { type: 'result', content: o['content'] };
-    if (typeof o['tool_use_id'] === 'string') out.tool_use_id = o['tool_use_id'];
-    return out;
+
+  if (o['type'] === 'tool_use' && typeof o['name'] === 'string') {
+    return [{ type: 'tool_use', name: o['name'], input: o['input'] }];
   }
-  if (o.type === 'system') {
-    return { type: 'system', message: typeof o['message'] === 'string' ? o['message'] : '' };
+
+  if (o['type'] === 'result') {
+    const subtype = typeof o['subtype'] === 'string' ? o['subtype'] : '';
+    const isError = o['is_error'] === true;
+    const text = typeof o['result'] === 'string' ? o['result'] : '';
+    const label = `[result${subtype ? ':' + subtype : ''}${isError ? ' ERR' : ''}]`;
+    return [{ type: 'system', message: `${label} ${text}`.trim() }];
   }
-  return null;
+
+  if (o['type'] === 'system') {
+    const subtype = typeof o['subtype'] === 'string' ? o['subtype'] : '';
+    const raw = typeof o['message'] === 'string' ? o['message'] : '';
+    if (subtype && raw) return [{ type: 'system', message: `[${subtype}] ${raw}` }];
+    if (subtype) return [{ type: 'system', message: `[${subtype}]` }];
+    return [{ type: 'system', message: raw }];
+  }
+
+  // Anything else (rate_limit_event, control_request, etc.) — surface so we
+  // can see when claude does something we didn't model.
+  return [{ type: 'system', message: `[?event:${o['type']}]` }];
 }
 
 export interface CliOptions {
-  provider: 'claude' | 'cursor';
   cwd: string;
-  mcpServerCommand: string[]; // e.g. ["node", "/abs/path/to/mcp-stdio-runner.js"]
+  /** Env added on top of process.env for the claude CLI subprocess. */
   extraEnv?: Record<string, string>;
   onEvent: (e: StreamEvent) => void;
   onExit: (code: number | null) => void;
@@ -48,21 +107,30 @@ export class AgentCli {
 
   start(opts: CliOptions): void {
     if (this.proc) throw new Error('AgentCli already running');
-    const args = opts.provider === 'claude'
-      ? ['-p', '--output-format', 'stream-json', '--input-format', 'stream-json',
-         '--mcp-server', opts.mcpServerCommand.join(' ')]
-      : ['agent', '--stream-json', '--mcp', opts.mcpServerCommand.join(' ')];
-    const cmd = opts.provider === 'claude' ? 'claude' : 'cursor-agent';
-    this.proc = spawn(cmd, args, {
+    const args = [
+      '-p', '--verbose',
+      '--output-format', 'stream-json',
+      '--input-format', 'stream-json',
+    ];
+    console.error('[cli] spawning claude', JSON.stringify({
+      args, cwd: opts.cwd, extraEnv: Object.keys(opts.extraEnv ?? {}),
+    }));
+    this.proc = spawn('claude', args, {
       cwd: opts.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, ...(opts.extraEnv ?? {}) },
     });
+    console.error(`[cli] spawned pid=${this.proc.pid}`);
 
+    let lineCount = 0;
     const rl = createInterface({ input: this.proc.stdout });
     rl.on('line', line => {
-      const evt = parseStreamJsonLine(line);
-      if (evt) opts.onEvent(evt);
+      lineCount += 1;
+      const events = parseStreamJsonLine(line);
+      if (events.length === 0 && line.trim()) {
+        console.error(`[cli] unparseable stdout line #${lineCount}: ${line.slice(0, 200)}`);
+      }
+      for (const evt of events) opts.onEvent(evt);
     });
     this.proc.stderr.on('data', (chunk: Buffer) => {
       opts.onEvent({ type: 'system', message: chunk.toString('utf8') });
@@ -78,8 +146,20 @@ export class AgentCli {
   }
 
   send(text: string): void {
-    if (!this.proc) return;
-    this.proc.stdin.write(JSON.stringify({ type: 'user', text }) + '\n');
+    if (!this.proc) {
+      console.error('[cli] send() called with no process running');
+      return;
+    }
+    const envelope = {
+      type: 'user',
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text }],
+      },
+    };
+    const preview = text.length > 120 ? text.slice(0, 117) + '…' : text;
+    console.error(`[cli] -> stdin: ${preview}`);
+    this.proc.stdin.write(JSON.stringify(envelope) + '\n');
   }
 
   stop(): void {
