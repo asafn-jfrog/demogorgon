@@ -20,6 +20,7 @@ function makeCtx() {
     sendToNarration: (ch, p) => { narrationEvents.push([ch, p]); },
     switchSurface: s => { switched = s; },
     CHANNELS: {
+      NarrationCaption: 'narration:caption',
       SystemEvent: 'controller:system-event',
       ChatAgentText: 'controller:chat:agent-text',
     },
@@ -29,11 +30,12 @@ function makeCtx() {
 }
 
 describe('narrative tools', () => {
-  it('narrate dispatches a viewport caption (verbatim=false)', async () => {
+  it('narrate dispatches to narration window (verbatim=false)', async () => {
     const h = makeCtx();
     const reg = new ToolRegistry();
     for (const t of narrateTools(h.ctx)) reg.register(t);
     await reg.invoke('narrate', { text: 'hello' });
+    expect(h.narrationEvents[0]?.[0]).toBe('narration:caption');
     expect(h.narrationEvents[0]?.[1]).toMatchObject({ text: 'hello', verbatim: false });
   });
 
@@ -42,6 +44,7 @@ describe('narrative tools', () => {
     const reg = new ToolRegistry();
     for (const t of narrateTools(h.ctx)) reg.register(t);
     await reg.invoke('narrate_verbatim', { text: 'verbatim line' });
+    expect(h.narrationEvents[0]?.[0]).toBe('narration:caption');
     expect(h.narrationEvents[0]?.[1]).toMatchObject({ verbatim: true });
   });
 
