@@ -1,10 +1,29 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { CHANNELS } from '../shared/ipc-contracts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
+type ChannelValue = (typeof CHANNELS)[keyof typeof CHANNELS];
+type ControllerChannel = (typeof CHANNELS)[
+  'ChatAgentText' | 'SystemEvent' | 'StateUpdate'
+];
+type ViewportChannel = (typeof CHANNELS)[
+  'Narrate' | 'SurfaceSwitch' | 'TerminalData' | 'CursorMove'
+];
+
 let controllerWin: BrowserWindow | null = null;
+let viewportWin: BrowserWindow | null = null;
+
+function loadRenderer(win: BrowserWindow, name: 'controller' | 'viewport') {
+  const devUrl = process.env['ELECTRON_RENDERER_URL'];
+  if (devUrl) {
+    win.loadURL(`${devUrl}/${name}/index.html`);
+  } else {
+    win.loadFile(resolve(__dirname, `../renderer/${name}/index.html`));
+  }
+}
 
 function createControllerWindow() {
   controllerWin = new BrowserWindow({
@@ -18,21 +37,71 @@ function createControllerWindow() {
       sandbox: false,
     },
   });
-
-  const devUrl = process.env['ELECTRON_RENDERER_URL'];
-  if (devUrl) {
-    controllerWin.loadURL(`${devUrl}/controller/index.html`);
-  } else {
-    controllerWin.loadFile(resolve(__dirname, '../renderer/controller/index.html'));
-  }
+  controllerWin.on('closed', () => { controllerWin = null; });
+  loadRenderer(controllerWin, 'controller');
 }
 
-app.whenReady().then(() => {
-  createControllerWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createControllerWindow();
+function createViewportWindow() {
+  viewportWin = new BrowserWindow({
+    width: 1280,
+    height: 720,
+    title: 'agent_humanoide — Viewport',
+    backgroundColor: '#0a0a0a',
+    webPreferences: {
+      preload: resolve(__dirname, '../preload/viewport.js'),
+      contextIsolation: true,
+      sandbox: false,
+    },
   });
-});
+  viewportWin.on('closed', () => { viewportWin = null; });
+  loadRenderer(viewportWin, 'viewport');
+}
+
+export function sendToController<T>(channel: ControllerChannel, payload: T): void {
+  if (!controllerWin || controllerWin.isDestroyed()) return;
+  controllerWin.webContents.send(channel, payload);
+}
+
+export function sendToViewport<T>(channel: ViewportChannel, payload: T): void {
+  if (!viewportWin || viewportWin.isDestroyed()) return;
+  viewportWin.webContents.send(channel, payload);
+}
+
+// Re-export so call sites that send via a precomputed channel value still typecheck.
+export type { ChannelValue };
+
+app
+  .whenReady()
+  .then(() => {
+    createControllerWindow();
+    createViewportWindow();
+
+    // Placeholder IPC handlers — wired up to real handlers in later tasks.
+    ipcMain.handle(CHANNELS.ChatSend, async () => undefined);
+    ipcMain.handle(CHANNELS.TransportStart, async () => undefined);
+    ipcMain.handle(CHANNELS.TransportPause, async () => undefined);
+    ipcMain.handle(CHANNELS.TransportResume, async () => undefined);
+    ipcMain.handle(CHANNELS.TransportStop, async () => undefined);
+    ipcMain.handle(CHANNELS.ListRunbooks, async () => []);
+
+    // Dev-only smoke test: send a caption to the viewport ~600ms after boot.
+    if (process.env['NODE_ENV'] !== 'production') {
+      setTimeout(() => {
+        sendToViewport(CHANNELS.Narrate, { text: 'Viewport is alive.', verbatim: false });
+      }, 600);
+    }
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createControllerWindow();
+        createViewportWindow();
+      }
+    });
+  })
+  .catch(err => {
+    console.error('[main] app.whenReady() failed:', err);
+    app.quit();
+  });
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
