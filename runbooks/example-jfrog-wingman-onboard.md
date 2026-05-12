@@ -20,16 +20,23 @@ Here's a freshly deployed JFrog Platform. I'm going to walk through what a brand
 ## Step 2 — Sign in as admin
 Use browser_type to fill the username field `input[name='username']` with `{{username}}`, then the password field `input[name='password']` with `{{password}}`. Type at a human pace so the audience can read each character.
 
-Once both fields are filled, submit the form. The cleanest way is to call browser_click with the visible text `Log in` (or `Sign in` if that's what the button reads). If neither matches, fall back to browser_eval with `document.querySelector("form").requestSubmit()` to submit the form programmatically.
+Once both fields are filled, submit the form via browser_eval:
 
-Wait for navigation away from `/ui/login` — for example, browser_wait for the selector `button[data-cy='toggleMenuButton-administration']` which only exists on the authenticated home view.
+```
+document.querySelector("form").requestSubmit()
+```
+
+The login button in this build has no stable visible text or data-cy attribute, so do not attempt a browser_click — go straight to the form submit. Then browser_wait for the selector `button[data-cy='toggleMenuButton-administration']` (it only exists on the authenticated home view) to confirm the sign-in worked.
 
 ```say
 I'm typing the admin username and password the same way a real operator would. Nothing fancy — just the bootstrap credentials this fresh instance was provisioned with. In a real environment you'd be using SSO or a vault-managed secret here.
 ```
 
 ## Step 3 — Open the Administration area
-Call step_marker. Click `button[data-cy='toggleMenuButton-administration']` to expand the Administration side panel.
+Call step_marker. The Administration nav is two-tier in this build:
+
+1. Click `button[data-cy='toggleMenuButton-administration']` to select the Administration domain.
+2. Then click `button[data-cy='toggleSideFrame']` to expand the side frame that contains the User Management / Access Tokens entries. Without this second click, the `sideFrameItem*` buttons are not mounted in the DOM.
 
 ```say
 The Administration panel is where everything that's not day-to-day artifact work lives — users, permissions, repositories, and — what we want — access tokens.
@@ -37,6 +44,14 @@ The Administration panel is where everything that's not day-to-day artifact work
 
 ## Step 4 — Drill into User Management → Access Tokens
 Click `button[data-cy='sideFrameItemUserManagement']` to open the User Management group, then click `button[data-cy='sideFrameItemAccessTokens']` to navigate to the Access Tokens screen. Wait briefly for the access-tokens table to render before continuing.
+
+If either `sideFrameItem*` selector is not found within a couple of seconds, the side frame may not have stayed open. Re-run Step 3's second click (`button[data-cy='toggleSideFrame']`) once and retry. As a last-resort discovery aid, you can enumerate the visible side-frame entries with:
+
+```
+Array.from(document.querySelectorAll('[data-cy^="sideFrameItem"]')).map(e => e.getAttribute('data-cy'))
+```
+
+and use the matching attribute — but only fall back to this if the named selectors above don't resolve.
 
 ```say
 Access tokens are JFrog's first-class way to talk to the platform programmatically. Each token carries a scope and an expiry, and you can mint them, list them, and revoke them — all from this page. We need an admin-scoped one so the Wingman MCP onboarding endpoint will accept it.
