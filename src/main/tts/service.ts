@@ -2,10 +2,12 @@ import type { TtsEngine, TtsResult } from './engine';
 
 /**
  * Maximum number of utterances tracked at once (in-flight + pending).
- * When `speak()` would push us above this, the oldest pending item is dropped
- * to prevent unbounded memory growth if the agent rapid-fires narrate calls.
+ * Lowered from 8 → 2 once expect_screen began firing captions at the
+ * observation moment: deeper queues only aggravate audio lag, since the
+ * agent no longer needs to pre-queue many narrations. When `speak()`
+ * would push past this cap, the oldest pending item is dropped.
  */
-const MAX_TRACKED_UTTERANCES = 8;
+const MAX_TRACKED_UTTERANCES = 2;
 
 interface QueueItem {
   id: number;

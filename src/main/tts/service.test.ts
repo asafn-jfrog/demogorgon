@@ -31,18 +31,18 @@ describe('TtsService — happy path', () => {
       sendToController: sends.sendToController,
     });
 
+    // Only enqueue 2 utterances (= MAX_TRACKED_UTTERANCES) so nothing is dropped.
     svc.speak(1, 'hello');
     svc.speak(2, 'world');
-    svc.speak(3, 'again');
 
     await flush(60);
 
     const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
-    expect(playEvents.map(e => e.payload['id'])).toEqual([1, 2, 3]);
-    expect(engine.calls).toEqual(['hello', 'world', 'again']);
+    expect(playEvents.map(e => e.payload['id'])).toEqual([1, 2]);
+    expect(engine.calls).toEqual(['hello', 'world']);
   });
 
-  it('drops the oldest pending utterance when queue exceeds 8', async () => {
+  it('drops the oldest pending utterance when queue exceeds 2', async () => {
     const engine = new FakeTtsEngine({ delayMs: 50 });
     const sends = makeSends();
     const svc = new TtsService({
@@ -50,18 +50,18 @@ describe('TtsService — happy path', () => {
       sendToNarration: sends.sendToNarration,
       sendToController: sends.sendToController,
     });
-    for (let i = 1; i <= 10; i++) svc.speak(i, `utt-${i}`);
+    for (let i = 1; i <= 4; i++) svc.speak(i, `utt-${i}`);
 
     // give the worker enough time to drain
-    await flush(700);
+    await flush(200);
 
     const ids = sends.narration
       .filter(e => e.payload['kind'] === 'play')
       .map(e => e.payload['id']);
 
-    // 1 is in-flight, then 9 pending must overflow → 2 oldest pending dropped (2,3)
-    // remaining queued: 1, 4, 5, 6, 7, 8, 9, 10
-    expect(ids).toEqual([1, 4, 5, 6, 7, 8, 9, 10]);
+    // 1 is in-flight (MAX=2), speak(2) fills the pending slot, speak(3) drops 2,
+    // speak(4) drops 3. Remaining: in-flight=1, pending=[4].
+    expect(ids).toEqual([1, 4]);
   });
 });
 
@@ -70,6 +70,8 @@ describe('TtsService — synth error recovery', () => {
     const sends = makeSends();
     // Engine that throws on the second call only (so firstCallSucceeded=true
     // and the service doesn't auto-disable).
+    // With MAX_TRACKED_UTTERANCES=2: speak(1)→in-flight, speak(2)→pending,
+    // speak(3)→drops id=2. Engine sees calls for id=1 (ok) then id=3 (throws).
     let callCount = 0;
     const engine = {
       synthesize: async (text: string) => {
@@ -89,12 +91,13 @@ describe('TtsService — synth error recovery', () => {
     svc.speak(3, 'third');
     await flush(40);
 
-    // First (callCount=1) succeeds. Second (callCount=2) fails. Third succeeds.
+    // id=2 was dropped (queue full); engine called for id=1 (ok) and id=3 (throws).
+    // Only id=1 produces a play event; id=3 logs a synth error.
     const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
-    expect(playEvents.map(e => e.payload['id'])).toEqual([1, 3]);
+    expect(playEvents.map(e => e.payload['id'])).toEqual([1]);
 
     const errLogs = sends.controller.filter(
-      e => typeof e.payload['text'] === 'string' && (e.payload['text'] as string).includes('synth error for 2'),
+      e => typeof e.payload['text'] === 'string' && (e.payload['text'] as string).includes('synth error for 3'),
     );
     expect(errLogs).toHaveLength(1);
   });
