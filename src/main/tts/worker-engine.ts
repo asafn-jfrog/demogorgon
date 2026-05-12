@@ -176,4 +176,46 @@ export class WorkerTtsEngine implements TtsEngine {
       /* worker stdin closed; exit handler will reject inflight */
     }
   }
+
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    if (this.inflight) {
+      const slot = this.inflight;
+      this.inflight = null;
+      if (slot.signal && slot.abortListener) {
+        slot.signal.removeEventListener('abort', slot.abortListener);
+      }
+      slot.reject(new Error('disposed'));
+    }
+
+    const worker = this.worker;
+    if (!worker) return;
+
+    this.writeLine({ cmd: 'quit' });
+
+    await new Promise<void>(resolve => {
+      let exited = false;
+      const sigtermTimer = setTimeout(() => {
+        if (!exited) {
+          try { worker.kill('SIGTERM'); } catch { /* ignore */ }
+        }
+      }, 500);
+      const sigkillTimer = setTimeout(() => {
+        if (!exited) {
+          try { worker.kill('SIGKILL'); } catch { /* ignore */ }
+        }
+      }, 1000);
+      worker.once('exit', () => {
+        exited = true;
+        clearTimeout(sigtermTimer);
+        clearTimeout(sigkillTimer);
+        resolve();
+      });
+    });
+
+    this.worker = null;
+    this.workerReady = null;
+  }
 }

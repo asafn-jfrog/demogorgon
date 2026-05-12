@@ -278,4 +278,53 @@ describe('WorkerTtsEngine', () => {
     secondChild.stdout.write('{"kind":"done","id":2,"ok":true}\n');
     await p2;
   });
+
+  it('dispose() writes {cmd:"quit"}, escalates to SIGTERM after grace, idempotent, rejects inflight', async () => {
+    const child = makeFakeChild();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+    });
+
+    // Setup phase uses REAL timers (readline + stdin pipeline relies on Node I/O ticks).
+    const p = engine.synthesize('hi');
+    child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    await new Promise(r => setTimeout(r, 5));     // let synth line flush
+
+    // Switch to fake timers for the escalation timing.
+    vi.useFakeTimers();
+    try {
+      const killSpy = vi.spyOn(child, 'kill');
+      const disposeP = engine.dispose();
+
+      // quit line was written synchronously inside dispose.
+      const writtenLines = child.stdin.write.mock.calls.map(c => c[0] as string);
+      expect(writtenLines.some(l => l.includes('"cmd":"quit"'))).toBe(true);
+
+      // Inflight is rejected synchronously (await drains the microtask).
+      await expect(p).rejects.toThrow(/disposed/);
+
+      // Advance past the 500 ms grace; SIGTERM should fire.
+      await vi.advanceTimersByTimeAsync(500);
+      expect(killSpy).toHaveBeenCalledWith('SIGTERM');
+
+      // Advance another 500 ms; SIGKILL.
+      await vi.advanceTimersByTimeAsync(500);
+      expect(killSpy).toHaveBeenCalledWith('SIGKILL');
+
+      // Simulate worker exit so dispose() resolves.
+      child.emit('exit', null, 'SIGKILL');
+      await disposeP;
+
+      // Idempotent second call.
+      await expect(engine.dispose()).resolves.toBeUndefined();
+
+      // Post-dispose synth throws.
+      await expect(engine.synthesize('post')).rejects.toThrow(/disposed/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
