@@ -47,13 +47,19 @@ Here's a freshly deployed JFrog Platform. I'm going to walk through what a brand
 ## Step 2 — Sign in as admin (skip-if-already-authenticated)
 **Skip this entire step (no step_marker, no say block, no actions)** if Step 1's precondition probe returned `authed: true`. Step 1's free-form `narrate` already covered the transition.
 
-If we reached this step, emit step_marker, then the say block, then before typing each field call `narrate` with a short live description ("typing the admin username", "and the password"). Use browser_type on `input[name='username']` with `{{username}}`, then `input[name='password']` with `{{password}}`. Submit via browser_eval:
+If we reached this step, emit step_marker, then the expect block + bound say block below, then before typing each field call `narrate` with a short live description ("typing the admin username", "and the password"). Use browser_type on `input[name='username']` with `{{username}}`, then `input[name='password']` with `{{password}}`. Submit via browser_eval:
 
 ```
 document.querySelector("form").requestSubmit()
 ```
 
 The login button in this build has no stable selector — go straight to form submit, do not attempt browser_click on it. After submit, `narrate` "waiting for the authenticated home view" and then browser_wait for `button[data-cy='toggleMenuButton-administration']`.
+
+```expect
+selector: 'input[name="username"]'
+timeout_ms: 4000
+on_timeout: skip_say
+```
 
 ```say
 I'm typing the admin username and password the same way a real operator would. Nothing fancy — just the bootstrap credentials this fresh instance was provisioned with. In a real environment you'd be using SSO or a vault-managed secret here.
@@ -98,6 +104,11 @@ Array.from(document.querySelectorAll('[data-cy*="HoverMenu" i]')).map(e => e.get
 
 After clicking succeeds, `narrate` "the Access Tokens page is loading" and browser_wait for `button[data-cy='generateAdminTokenBtn']`.
 
+```expect
+selector: 'button[data-cy="generateAdminTokenBtn"]'
+timeout_ms: 10000
+```
+
 ```say
 Access tokens are JFrog's first-class way to talk to the platform programmatically. Each token carries a scope and an expiry, and you can mint them, list them, and revoke them — all from this page. We need an admin-scoped one so the Wingman MCP onboarding endpoint will accept it.
 ```
@@ -108,6 +119,11 @@ Emit step_marker, then the say block. Then `narrate` "clicking the Generate admi
 `narrate` "confirming generation in the modal" and click the primary confirm button `div[aria-label="Generate token"] button.el-button--primary`.
 
 `narrate` "waiting for the token to render in the dialog" and browser_wait for `p[data-cy="scopedToken"]`.
+
+```expect
+selector: 'p[data-cy="scopedToken"]'
+timeout_ms: 10000
+```
 
 ```say
 JFrog generates the token right here in the browser — it never round-trips through email or a separate provisioning UI. This is the one and only time we'll see the full value, so I'm going to grab it out of the DOM in the next step before it disappears.
@@ -155,7 +171,7 @@ Here's the registration handshake — one POST to the Wingman MCP admin endpoint
 ```
 
 ## Step 9 — Launch the MCP Inspector
-Emit step_marker, then the say block. Then `narrate` "starting the MCP Inspector in the background — on a cold cache npx takes 30 to 60 seconds to download it".
+Emit step_marker. Before the launch commands run, `narrate` a one-sentence intro grounded in the snapshot (e.g. 'we're now in the terminal, about to start the Inspector in the background — npx may take 30 to 60 seconds on a cold cache'). Then proceed with the two-stage launch below; the bound say block fires only when `INSPECTOR_READY` is detected.
 
 Two-stage launch. **Every** `terminal_run` in this step must pass an explicit `wait_for_pattern` arg — the default prompt-wait gets confused by long-running and background commands.
 
@@ -182,8 +198,13 @@ tail -n 40 /tmp/mcp-inspector.log 2>&1 ; echo ---END---
 
 `MCP_AUTO_OPEN_ENABLED=false` stops the inspector from spawning a system browser. `DANGEROUSLY_OMIT_AUTH=true` skips its proxy auth token (fine for a local-only demo).
 
+```expect
+terminal_pattern: 'INSPECTOR_READY'
+timeout_ms: 90000
+```
+
 ```say
-The MCP Inspector is Anthropic's official MCP debugger — one npx command, no install. I'm starting it in the background. In a few seconds we'll have a local UI on port 6274 that knows how to speak MCP to any compliant server.
+The MCP Inspector is now reachable on port 6274 — Anthropic's official MCP debugger, one npx away, no install. From here the audience can watch any MCP client speak the protocol against a real server.
 ```
 
 ## Step 10 — Open the Inspector in the embedded browser
@@ -236,6 +257,11 @@ Branch based on the result, narrating which path you're taking BEFORE acting:
 
 After the appropriate action, `narrate` "OAuth callback redirecting back to the Inspector — exchanging the code for a token", then browser_wait for a connected-state indicator (tools list or visible text "Tools" / "Connected").
 
+```expect
+text: 'Tools'
+timeout_ms: 30000
+```
+
 ```say
 This is the moment the demo exists for. Wingman MCP just told the Inspector "you need to authenticate first, and here's where to go". The Inspector opened JFrog's OAuth consent page. We approve, JFrog hands back a token, and now the Inspector is holding a credential that's scoped to *us as a user*, not the admin token we used for registration. That's the whole OAuth-protected MCP story in about five seconds.
 ```
@@ -248,6 +274,11 @@ Array.from(document.querySelectorAll('[data-testid*="tool" i], button')).map(e =
 ```
 
 Pick two or three names with semantic meaning (repositories, artifacts, security, packages, etc.) and `narrate` them by name — only ones that actually appear in the returned array. Do not invent.
+
+```expect
+selector: '[data-testid*="tool"]'
+timeout_ms: 10000
+```
 
 ```say
 Every name in that list is a capability Wingman MCP is exposing to whatever client connects. An IDE, a chat client, a custom agent — they all see the same surface. This is what "MCP-compatible" actually means in practice.
