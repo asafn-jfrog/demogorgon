@@ -327,4 +327,34 @@ describe('WorkerTtsEngine', () => {
       vi.useRealTimers();
     }
   });
+
+  it('dispose() is safe under concurrent callers — both await the same underlying work', async () => {
+    const child = makeFakeChild();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+    });
+
+    // Bring the worker up.
+    const p = engine.synthesize('hi');
+    child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    await new Promise(r => setTimeout(r, 5));
+
+    // Two simultaneous dispose calls.
+    const d1 = engine.dispose();
+    const d2 = engine.dispose();
+
+    // Inflight rejects once.
+    await expect(p).rejects.toThrow(/disposed/);
+
+    // Worker exits, resolving the dispose work.
+    setImmediate(() => child.emit('exit', null, 'SIGTERM'));
+    await Promise.all([d1, d2]);
+
+    // After both resolve, worker is cleared.
+    // (No direct getter; assert that a follow-up synth rejects with /disposed/.)
+    await expect(engine.synthesize('post')).rejects.toThrow(/disposed/);
+  });
 });

@@ -44,6 +44,7 @@ export class WorkerTtsEngine implements TtsEngine {
   private synthChain: Promise<unknown> = Promise.resolve();
   private nextId = 0;
   private disposed = false;
+  private disposePromise: Promise<void> | null = null;
 
   constructor(opts: WorkerTtsEngineOptions) {
     this.voiceDir = opts.voiceDir;
@@ -177,8 +178,13 @@ export class WorkerTtsEngine implements TtsEngine {
     }
   }
 
-  async dispose(): Promise<void> {
-    if (this.disposed) return;
+  dispose(): Promise<void> {
+    if (this.disposePromise) return this.disposePromise;
+    this.disposePromise = this.runDispose();
+    return this.disposePromise;
+  }
+
+  private async runDispose(): Promise<void> {
     this.disposed = true;
 
     if (this.inflight) {
