@@ -15,7 +15,7 @@ See `docs/superpowers/specs/2026-05-11-agent-humanoide-design.md` for the design
 ```bash
 pnpm install
 cp .env.example .env   # optional — set RUNBOOKS_DIR
-pnpm setup-voice    # downloads the default TTS voice (~60MB) to resources/voices/
+pnpm setup-voice    # downloads the default TTS voice (~110MB) to resources/voices/
 ```
 
 ## Run (dev)
@@ -78,17 +78,44 @@ Watch how it fills out character by character.
 - Variable substitution (`{{name}}`) works in both instruction text and `say` blocks.
 - The body text is **instructions to the agent**, not literal narration — the agent paraphrases.
 
-See `runbooks/example-auth-flow.md` for a working example.
+See `runbooks/example-hn-headline.md` for a working example.
 
 By default the `runbooks/` directory is gitignored; the `example-*.md` files are an exception, so checked-in examples remain shareable. Your own demo runbooks stay local.
 
 ## Tests
 
 ```bash
-pnpm test          # vitest run (50+ tests)
+pnpm test          # vitest run (~110 tests)
 pnpm typecheck     # both tsconfigs
 pnpm build         # full electron-vite build
 ```
+
+### Standalone TTS worker smoke
+
+The production TTS path is a long-lived worker subprocess that loads the
+sherpa-onnx VITS model once at startup. Drive it directly from the shell to
+verify audio + voice files without launching Electron:
+
+```bash
+{ printf '%s\n' '{"cmd":"synth","id":1,"text":"hello worker smoke","rate":1.0}'; sleep 3; printf '%s\n' '{"cmd":"quit"}'; sleep 1; } \
+  | /opt/homebrew/bin/node scripts/tts-worker.mjs --voice-dir resources/voices/en_US-ryan-high
+```
+
+Expected stdout (two JSON lines):
+
+```
+{"kind":"ready","sampleRate":<n>}
+{"kind":"done","id":1,"ok":true}
+```
+
+You should also hear "hello worker smoke" through the system speakers; the
+script exits 0 once the synth completes and the quit command flushes.
+
+The `sleep 3` keeps stdin open while the worker plays audio — otherwise the
+parent EOF would trip the worker's orphan-prevention safety net
+(`process.stdin.on('close', ...)`) and the synth would be cut short. In real
+use the Electron main process keeps the pipe open for the worker's lifetime,
+so this only matters for one-shot CLI smokes.
 
 ## Architecture in 30 seconds
 
