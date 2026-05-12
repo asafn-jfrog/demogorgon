@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // sherpa-onnx's bundled Piper voice. Includes the model with sherpa-required
 // ONNX metadata, the canonical tokens.txt, and the espeak-ng-data directory
 // needed for English text → phoneme conversion at runtime.
-const BUNDLE_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-amy-medium.tar.bz2';
+const BUNDLE_URL = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ryan-high.tar.bz2';
 const BUNDLE_MIN_BYTES = 60 * 1024 * 1024;
-const ARCHIVE_TOP = 'vits-piper-en_US-amy-medium';
-const DEST = join(__dirname, '..', 'resources', 'voices', 'en_US-amy-medium');
+const ARCHIVE_TOP = 'vits-piper-en_US-ryan-high';
+const DEST = join(__dirname, '..', 'resources', 'voices', 'en_US-ryan-high');
 
 interface DestFile {
   name: string;
@@ -24,9 +24,9 @@ interface DestFile {
 }
 
 const DEST_FILES: DestFile[] = [
-  { name: 'model.onnx',  fromArchiveName: 'en_US-amy-medium.onnx',       minBytes: 40 * 1024 * 1024 },
-  { name: 'config.json', fromArchiveName: 'en_US-amy-medium.onnx.json',  minBytes: 1024 },
-  { name: 'tokens.txt',  fromArchiveName: 'tokens.txt',                  minBytes: 100 },
+  { name: 'model.onnx',  fromArchiveName: 'en_US-ryan-high.onnx',       minBytes: 40 * 1024 * 1024 },
+  { name: 'config.json', fromArchiveName: 'en_US-ryan-high.onnx.json',  minBytes: 1024 },
+  { name: 'tokens.txt',  fromArchiveName: 'tokens.txt',                 minBytes: 100 },
 ];
 
 function isFileOk(p: string, minBytes: number): boolean {
@@ -58,7 +58,7 @@ async function fetchTo(url: string, outPath: string): Promise<void> {
 
 async function main(): Promise<void> {
   if (destAlreadyComplete()) {
-    process.stdout.write('skip (voice already complete): resources/voices/en_US-amy-medium/\n');
+    process.stdout.write('skip (voice already complete): resources/voices/en_US-ryan-high/\n');
     return;
   }
 

@@ -120,9 +120,9 @@ function resolveVoiceDir(): string {
   const fromEnv = process.env['HUMANOIDE_TTS_VOICE'];
   if (fromEnv) return fromEnv;
   if (app.isPackaged) {
-    return resolve(process.resourcesPath, 'voices/en_US-amy-medium');
+    return resolve(process.resourcesPath, 'voices/en_US-ryan-high');
   }
-  return resolve(app.getAppPath(), 'resources/voices/en_US-amy-medium');
+  return resolve(app.getAppPath(), 'resources/voices/en_US-ryan-high');
 }
 
 function resolveScriptPath(): string {
