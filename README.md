@@ -32,6 +32,8 @@ Optional environment flags:
 - `HUMANOIDE_TTS_DISABLED=1` — skip TTS init; narration is text-only (today's behavior).
 - `HUMANOIDE_TTS_VOICE=/abs/path/to/voice-dir` — override the default Piper voice directory.
 - `HUMANOIDE_TTS_RATE=1.1` — speech rate; `>1` faster, `<1` slower. Default `1.0`.
+- `HUMANOIDE_TTS_ENGINE=say` — use macOS `say` instead of the Piper worker. Much lower first-audio latency; voice quality depends on installed system voices. Default `worker`.
+- `HUMANOIDE_TTS_VOICE_SAY=Samantha` — `say` voice name when `HUMANOIDE_TTS_ENGINE=say`. Default `Daniel`. List voices with `say -v '?'`.
 
 Example:
 

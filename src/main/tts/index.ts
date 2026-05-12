@@ -1,9 +1,13 @@
 import { WorkerTtsEngine } from './worker-engine';
+import { SayTtsEngine } from './say-engine';
 import { TtsService } from './service';
+import { log } from '../log';
+import type { TtsEngine } from './engine';
 
 export { SherpaTtsEngine } from './sherpa-engine';
 export { SubprocessTtsEngine } from './subprocess-engine';
 export { WorkerTtsEngine } from './worker-engine';
+export { SayTtsEngine } from './say-engine';
 export { TtsService } from './service';
 export type { TtsEngine, TtsResult } from './engine';
 
@@ -24,19 +28,30 @@ export interface CreateTtsServiceOptions {
   sendToController: (channel: string, payload: unknown) => void;
 }
 
-export function createTtsService(opts: CreateTtsServiceOptions): TtsService {
-  const engine = new WorkerTtsEngine({
+function pickEngine(opts: CreateTtsServiceOptions): TtsEngine {
+  const choice = (process.env['HUMANOIDE_TTS_ENGINE'] ?? 'worker').toLowerCase();
+  if (choice === 'say') {
+    const voice = process.env['HUMANOIDE_TTS_VOICE_SAY'] ?? 'Daniel';
+    log('tts', `engine=say voice="${voice}" speed=${opts.speed ?? 1.0}`);
+    return new SayTtsEngine({ voice, speed: opts.speed });
+  }
+  log('tts', `engine=worker voiceDir=${opts.voiceDir} speed=${opts.speed ?? 1.0}`);
+  return new WorkerTtsEngine({
     voiceDir: opts.voiceDir,
     scriptPath: opts.scriptPath,
     speed: opts.speed,
     sendLog: opts.sendToController,
   });
+}
+
+export function createTtsService(opts: CreateTtsServiceOptions): TtsService {
+  const engine = pickEngine(opts);
   const svc = new TtsService({
     engine,
     sendToNarration: opts.sendToNarration,
     sendToController: opts.sendToController,
-    // Worker engine plays audio as a side effect; no PCM to hold on pause.
-    // Always abort in-flight on pause (matches today's SubprocessTtsEngine wiring).
+    // Worker/Say engines play audio as a side effect; no PCM to hold on pause.
+    // Always abort in-flight on pause.
     holdOnPauseRace: false,
   });
   if (opts.disabled) svc.disable('disabled via HUMANOIDE_TTS_DISABLED');
