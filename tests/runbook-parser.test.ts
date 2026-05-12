@@ -58,7 +58,7 @@ describe('parseRunbook', () => {
 
   it('substitutes variables in say blocks', () => {
     const r = parseRunbook(SAMPLE);
-    const sayBlocks = r.steps.flatMap(s => s.blocks).filter(b => b.kind === 'say');
+    const sayBlocks = r.steps.flatMap(s => s.blocks).filter(b => b.kind === 'say') as Array<{ kind: 'say'; text: string }>;
     expect(sayBlocks[0]!.text).toContain('Acme');
     expect(sayBlocks[0]!.text).not.toContain('{{org}}');
   });
@@ -66,6 +66,7 @@ describe('parseRunbook', () => {
   it('substitutes variables in instruction blocks', () => {
     const r = parseRunbook(SAMPLE);
     const step2first = r.steps[1]!.blocks[0]!;
+    if (step2first.kind !== 'instruction') throw new Error('expected instruction block');
     expect(step2first.text).toContain('user@example.com');
   });
 
@@ -73,6 +74,7 @@ describe('parseRunbook', () => {
     const r = parseRunbook(SAMPLE, { email: 'override@x.com' });
     expect(r.resolvedVariables.email).toBe('override@x.com');
     const step2first = r.steps[1]!.blocks[0]!;
+    if (step2first.kind !== 'instruction') throw new Error('expected instruction block');
     expect(step2first.text).toContain('override@x.com');
   });
 
@@ -88,6 +90,7 @@ Hello {{missing}}.
 `;
     const r = parseRunbook(src);
     const first = r.steps[0]!.blocks[0]!;
+    if (first.kind !== 'instruction') throw new Error('expected instruction block');
     expect(first.text).toContain('{{missing}}');
   });
 

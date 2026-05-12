@@ -1,7 +1,7 @@
 import matter from 'gray-matter';
 import { z } from 'zod';
 import { SURFACES } from '../../shared/types';
-import type { ParsedRunbook, RunbookBlock, RunbookFrontmatter } from './types';
+import type { ParsedRunbook, RunbookBlock, RunbookFrontmatter, ExpectSpec } from './types';
 
 const RunbookFrontmatterSchema = z.object({
   id: z.string().min(1),
@@ -13,6 +13,25 @@ const RunbookFrontmatterSchema = z.object({
   duration: z.string().optional(),
   pacing: z.enum(['human', 'fast']).optional(),
 });
+
+const ExpectSpecSchema = z.object({
+  selector: z.string().optional(),
+  text: z.string().optional(),
+  url_includes: z.string().optional(),
+  terminal_pattern: z.string().optional(),
+  timeout_ms: z.number().int().positive().optional(),
+  on_timeout: z.enum(['narrate_recovery', 'skip_say', 'fail_step']).optional(),
+}).refine(
+  v => !!(v.selector || v.text || v.url_includes || v.terminal_pattern),
+  { message: 'expect block requires at least one of selector/text/url_includes/terminal_pattern' },
+);
+
+// Parses YAML-ish body of an ```expect fence. Uses gray-matter's loader on a
+// synthetic frontmatter document so we don't add another YAML dependency.
+function parseExpectBody(body: string): ExpectSpec {
+  const parsed = matter(`---\n${body}\n---\n`).data;
+  return ExpectSpecSchema.parse(parsed) as ExpectSpec;
+}
 
 export function parseRunbook(
   source: string,
@@ -40,7 +59,6 @@ function splitBySteps(body: string): Array<{ title: string; body: string }> {
   const out: Array<{ title: string; body: string }> = [];
   let current: { title: string; body: string[] } | null = null;
   for (const line of lines) {
-    // Accept em-dash (spec convention) or ASCII hyphen (authoring convenience).
     const m = line.match(/^##\s+Step\s+\d+\s*[—-]\s*(.+?)\s*$/);
     if (m) {
       if (current) out.push({ title: current.title, body: current.body.join('\n') });
@@ -53,28 +71,41 @@ function splitBySteps(body: string): Array<{ title: string; body: string }> {
   return out;
 }
 
+interface RawBlock { kind: 'instruction' | 'say' | 'expect'; raw: string; start: number; end: number; }
+
 function parseBlocks(
   body: string,
   stepIndex: number,
   vars: Record<string, string>,
 ): RunbookBlock[] {
-  const blocks: RunbookBlock[] = [];
+  const raw: RawBlock[] = [];
+  const fenceRe = /```(say|expect)\s*\n([\s\S]*?)\n?```/g;
   let lastIndex = 0;
-  // The optional `\n?` before the closing fence tolerates code blocks whose last
-  // line has no trailing newline before the closing ``` — some editors do this.
-  for (const match of body.matchAll(/```say\s*\n([\s\S]*?)\n?```/g)) {
+  for (const match of body.matchAll(fenceRe)) {
     const before = body.slice(lastIndex, match.index).trim();
-    if (before) {
-      blocks.push({ kind: 'instruction', stepIndex, text: substitute(before, vars) });
-    }
-    const sayText = substitute(match[1]!.trim(), vars);
-    if (sayText) {
-      blocks.push({ kind: 'say', stepIndex, text: sayText });
-    }
+    if (before) raw.push({ kind: 'instruction', raw: before, start: lastIndex, end: match.index ?? 0 });
+    const kind = match[1] === 'expect' ? 'expect' : 'say';
+    raw.push({ kind, raw: match[2]!.trim(), start: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
     lastIndex = (match.index ?? 0) + match[0].length;
   }
   const tail = body.slice(lastIndex).trim();
-  if (tail) blocks.push({ kind: 'instruction', stepIndex, text: substitute(tail, vars) });
+  if (tail) raw.push({ kind: 'instruction', raw: tail, start: lastIndex, end: body.length });
+
+  const blocks: RunbookBlock[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const b = raw[i]!;
+    if (b.kind === 'instruction') {
+      blocks.push({ kind: 'instruction', stepIndex, text: substitute(b.raw, vars) });
+    } else if (b.kind === 'expect') {
+      blocks.push({ kind: 'expect', stepIndex, spec: parseExpectBody(b.raw) });
+    } else {
+      // say
+      const prev = raw[i - 1];
+      const boundToExpect = !!prev && prev.kind === 'expect';
+      const sayText = substitute(b.raw, vars);
+      if (sayText) blocks.push({ kind: 'say', stepIndex, text: sayText, boundToExpect });
+    }
+  }
   return blocks;
 }
 

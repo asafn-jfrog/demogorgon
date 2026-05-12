@@ -3,4 +3,5 @@ export type {
   RunbookFrontmatter,
   ParsedRunbook,
   Surface,
+  ExpectSpec,
 } from '../../shared/types';
