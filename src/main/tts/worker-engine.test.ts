@@ -357,4 +357,29 @@ describe('WorkerTtsEngine', () => {
     // (No direct getter; assert that a follow-up synth rejects with /disposed/.)
     await expect(engine.synthesize('post')).rejects.toThrow(/disposed/);
   });
+
+  it('forwards {kind:"log"} lines to sendLog as controller:system-event', async () => {
+    const child = makeFakeChild();
+    const sendLog = vi.fn();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+      sendLog,
+    });
+
+    const p = engine.synthesize('hi');
+    setImmediate(() => {
+      child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    });
+    await new Promise(r => setTimeout(r, 5));
+    child.stdout.write('{"kind":"log","level":"warn","msg":"slow synth"}\n');
+    child.stdout.write('{"kind":"done","id":1,"ok":true}\n');
+    await p;
+
+    expect(sendLog).toHaveBeenCalledWith('controller:system-event', expect.objectContaining({
+      text: expect.stringContaining('slow synth'),
+    }));
+  });
 });
