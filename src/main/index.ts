@@ -127,9 +127,9 @@ function resolveVoiceDir(): string {
 
 function resolveScriptPath(): string {
   if (app.isPackaged) {
-    return resolve(process.resourcesPath, 'scripts/tts-speak.mjs');
+    return resolve(process.resourcesPath, 'scripts/tts-worker.mjs');
   }
-  return resolve(app.getAppPath(), 'scripts/tts-speak.mjs');
+  return resolve(app.getAppPath(), 'scripts/tts-worker.mjs');
 }
 
 const terminal = new TerminalController();
@@ -425,6 +425,19 @@ app.whenReady().then(async () => {
   });
 }).catch(err => {
   console.error('[main] app.whenReady() failed:', err);
+  app.quit();
+});
+
+let ttsDisposed = false;
+app.on('before-quit', async (e) => {
+  if (ttsDisposed) return;
+  e.preventDefault();
+  ttsDisposed = true;
+  try {
+    await ttsService.dispose();
+  } catch (err) {
+    console.error('tts.dispose() failed during before-quit:', err);
+  }
   app.quit();
 });
 
