@@ -158,6 +158,19 @@ export class BrowserController {
     await dbg.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', text: char });
   }
 
+  async selectorExists(selector: string): Promise<boolean> {
+    if (!this.view) return false;
+    try {
+      const ok = await this.view.webContents.executeJavaScript(
+        `!!document.querySelector(${JSON.stringify(selector)})`,
+        true,
+      );
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+
   async focus(selector: string): Promise<void> {
     if (!this.view) throw new Error('Browser surface not attached');
     await this.view.webContents.executeJavaScript(

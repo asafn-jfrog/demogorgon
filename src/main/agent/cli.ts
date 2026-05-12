@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { log } from '../log';
 
 export type StreamEvent =
   | { type: 'assistant'; text: string }
@@ -112,15 +113,13 @@ export class AgentCli {
       '--output-format', 'stream-json',
       '--input-format', 'stream-json',
     ];
-    console.error('[cli] spawning claude', JSON.stringify({
-      args, cwd: opts.cwd, extraEnv: Object.keys(opts.extraEnv ?? {}),
-    }));
+    log('cli', 'spawning claude', { args, cwd: opts.cwd, extraEnv: Object.keys(opts.extraEnv ?? {}) });
     this.proc = spawn('claude', args, {
       cwd: opts.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, ...(opts.extraEnv ?? {}) },
     });
-    console.error(`[cli] spawned pid=${this.proc.pid}`);
+    log('cli', `spawned pid=${this.proc.pid}`);
 
     let lineCount = 0;
     const rl = createInterface({ input: this.proc.stdout });
@@ -128,9 +127,14 @@ export class AgentCli {
       lineCount += 1;
       const events = parseStreamJsonLine(line);
       if (events.length === 0 && line.trim()) {
-        console.error(`[cli] unparseable stdout line #${lineCount}: ${line.slice(0, 200)}`);
+        log('cli', `unparseable stdout line #${lineCount}`, { preview: line.slice(0, 200) });
       }
-      for (const evt of events) opts.onEvent(evt);
+      for (const evt of events) {
+        if (evt.type === 'tool_use') log('cli', `<- tool_use ${evt.name}`);
+        else if (evt.type === 'result') log('cli', '<- tool_result');
+        else if (evt.type === 'system') log('cli', '<- system', { msg: evt.message.slice(0, 200) });
+        opts.onEvent(evt);
+      }
     });
     this.proc.stderr.on('data', (chunk: Buffer) => {
       opts.onEvent({ type: 'system', message: chunk.toString('utf8') });
@@ -147,7 +151,7 @@ export class AgentCli {
 
   send(text: string): void {
     if (!this.proc) {
-      console.error('[cli] send() called with no process running');
+      log('cli', 'send() called with no process running');
       return;
     }
     const envelope = {
@@ -158,7 +162,7 @@ export class AgentCli {
       },
     };
     const preview = text.length > 120 ? text.slice(0, 117) + '…' : text;
-    console.error(`[cli] -> stdin: ${preview}`);
+    log('cli', `-> stdin: ${preview}`);
     this.proc.stdin.write(JSON.stringify(envelope) + '\n');
   }
 

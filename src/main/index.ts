@@ -25,6 +25,7 @@ import type { ToolContext } from './mcp/context';
 import { createTtsService, nextUtteranceId, type TtsService } from './tts';
 import { ScreenService } from './surfaces/screen';
 import { expectScreenTool } from './mcp/tools/expect-screen';
+import { log, logFilePath } from './log';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -142,6 +143,7 @@ const screenService = new ScreenService({
   captureBrowserSnapshot: () => browser.captureBrowserSnapshot(),
   captureTerminalSnapshot: () => terminal.captureTerminalSnapshot(),
   getCurrentSurface: () => currentSurface,
+  browserSelectorExists: (sel: string) => browser.selectorExists(sel),
 });
 // Placeholder TTS service (disabled). Task 13 reassigns this with the real
 // instance BEFORE registerAllTools() runs, so the tool context captures the
@@ -279,7 +281,7 @@ async function startDemo(requestedId: string | undefined): Promise<void> {
       terminal.write(parsed.frontmatter.start_command + '\r');
     }
     if (!toolServer) throw new Error('tool server not initialised');
-    console.error(`[main] start demo id=${targetId} surface=${parsed.frontmatter.surface} sessionDir=${session.dir}`);
+    log('main', `start demo id=${targetId} surface=${parsed.frontmatter.surface} sessionDir=${session.dir}`);
     sendToController(CHANNELS.SystemEvent, {
       text: `spawning claude (cwd=${session.dir}, port=${toolServer.port})`,
       level: 'state',
@@ -341,7 +343,12 @@ app.whenReady().then(async () => {
     browser.setVisible(false);
   }
 
-  performer = new Performer({ browser, terminal });
+  const charDelayEnv = Number(process.env['HUMANOIDE_CHAR_DELAY_MS']);
+  const cursorMsEnv = Number(process.env['HUMANOIDE_CURSOR_MS']);
+  const charDelayMs = Number.isFinite(charDelayEnv) && charDelayEnv >= 0 ? charDelayEnv : 35;
+  const cursorDurationMs = Number.isFinite(cursorMsEnv) && cursorMsEnv >= 0 ? cursorMsEnv : 400;
+  log('main', `performer pacing charDelayMs=${charDelayMs} cursorDurationMs=${cursorDurationMs}`);
+  performer = new Performer({ browser, terminal, charDelayMs, cursorDurationMs });
   ttsService = createTtsService({
     voiceDir: resolveVoiceDir(),
     scriptPath: resolveScriptPath(),
@@ -353,7 +360,8 @@ app.whenReady().then(async () => {
   registerAllTools();
 
   toolServer = await startHttpToolServer(registry);
-  console.error(`[main] tool server listening on http://127.0.0.1:${toolServer.port}`);
+  log('main', `tool server listening on http://127.0.0.1:${toolServer.port}`);
+  log('main', `log file: ${logFilePath()}`);
 
   ipcMain.on(CHANNELS.TerminalInput, (_e, payload: unknown) => {
     const parsed = TerminalInputSchema.safeParse(payload);
@@ -418,7 +426,7 @@ app.whenReady().then(async () => {
       whenWebContentsReady(narrationWin),
     ])
       .then(async () => {
-        console.error(`[main] HUMANOIDE_AUTOSTART=${autostart} — auto-starting demo`);
+        log('main', `HUMANOIDE_AUTOSTART=${autostart} — auto-starting demo`);
         sendToController(CHANNELS.SystemEvent, {
           text: `autostart: HUMANOIDE_AUTOSTART=${autostart}`,
           level: 'state',
@@ -426,7 +434,7 @@ app.whenReady().then(async () => {
         await startDemo(requestedId);
       })
       .catch(err => {
-        console.error('[main] autostart failed:', err);
+        log('main', 'autostart failed', { err: String(err) });
       });
   }
 
@@ -438,7 +446,7 @@ app.whenReady().then(async () => {
     }
   });
 }).catch(err => {
-  console.error('[main] app.whenReady() failed:', err);
+  log('main', 'app.whenReady() failed', { err: String(err) });
   app.quit();
 });
 
@@ -450,7 +458,7 @@ app.on('before-quit', async (e) => {
   try {
     await ttsService.dispose();
   } catch (err) {
-    console.error('tts.dispose() failed during before-quit:', err);
+    log('main', 'tts.dispose() failed during before-quit', { err: String(err) });
   }
   app.quit();
 });

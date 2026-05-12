@@ -1,4 +1,5 @@
 import type { DemoStatus } from '../../shared/types';
+import { log } from '../log';
 
 export type StateEvent =
   | { type: 'start' }
@@ -45,9 +46,10 @@ export class DemoStateMachine {
   dispatch(event: StateEvent): DispatchResult {
     const next = TRANSITIONS[this.snapshot.status][event.type];
     if (!next) {
-      console.warn(`[state] ignored ${event.type} in ${this.snapshot.status}`);
+      log('state', `ignored ${event.type} in ${this.snapshot.status}`);
       return 'ignored';
     }
+    log('state', `${this.snapshot.status} -> ${next}`, event.type === 'step' ? { index: event.index, total: event.total } : event.type === 'error' ? { message: event.message } : undefined);
 
     // Entering `starting` resets per-run fields so stale errorMessage and
     // step counters from a prior run never leak into the new run.
@@ -68,7 +70,7 @@ export class DemoStateMachine {
       try {
         obs(snap);
       } catch (err) {
-        console.warn('[state] observer threw, continuing', err);
+        log('state', 'observer threw, continuing', { err: String(err) });
       }
     }
     return 'ok';

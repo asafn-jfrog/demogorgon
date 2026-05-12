@@ -1,6 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ToolRegistry } from '../mcp/registry';
+import { log } from '../log';
 
 export interface HttpToolServer {
   port: number;
@@ -61,17 +62,18 @@ async function handleRequest(
     }
   }
 
-  const argsPreview = raw.length > 100 ? raw.slice(0, 97) + '…' : raw;
-  console.error(`[http] -> tool ${name} args=${argsPreview || '<empty>'}`);
+  const argsPreview = raw.length > 500 ? raw.slice(0, 497) + '…' : raw;
+  const t0 = Date.now();
+  log('http', `-> tool ${name} args=${argsPreview || '<empty>'}`);
   try {
     const result = await registry.invoke(name, args);
-    console.error(`[http] <- tool ${name} ok`);
+    log('http', `<- tool ${name} ok dur=${Date.now() - t0}ms`);
     return replyJson(res, 200, { ok: true, result });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const errName = err instanceof Error ? err.name : '';
     const isClientError = errName === 'ZodError' || /Unknown tool/i.test(message);
-    console.error(`[http] <- tool ${name} error: ${message.slice(0, 200)}`);
+    log('http', `<- tool ${name} error dur=${Date.now() - t0}ms msg=${message.slice(0, 200)}`);
     return replyJson(res, isClientError ? 400 : 500, { ok: false, error: message });
   }
 }

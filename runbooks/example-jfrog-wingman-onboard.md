@@ -144,13 +144,15 @@ Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then `
 
 Use **`terminal_send_keys`** with both `keys` and `wait_for_pattern` in a single call. This pastes the command instantly AND blocks on the sentinel atomically — no race window between paste and wait. Two separate calls (send_keys then terminal_run) will miss the sentinel if the curl completes during the gap.
 
-The `keys` payload, with `<TOKEN>` substituted from Step 6 (single line — line continuations don't survive `terminal_send_keys` cleanly). The trailing `\r` triggers Enter:
+The `keys` payload, with `<TOKEN>` substituted from Step 6 (single line — line continuations don't survive `terminal_send_keys` cleanly). The trailing `\r` triggers Enter.
+
+**Critical:** the `PLATFORM_URL` and `ADMIN_TOKEN` assignments **must use `;` between them and curl**, not the env-prefix form `PLATFORM_URL=... ADMIN_TOKEN=... curl ...`. The env-prefix form makes the variables visible to curl's *process environment* but NOT to the shell's parameter expansion in the curl arguments — so `"${PLATFORM_URL}/wingman/..."` would expand to `/wingman/...` (empty host) and curl would bail instantly with `HTTP:000`. Using `;` makes the assignments simple-command assignments, which DO set the current shell's variables before the curl line runs:
 
 ```
-PLATFORM_URL="{{platform_url}}" ADMIN_TOKEN="<TOKEN>" curl -s -o /tmp/wingman-reg.json -w "HTTP:%{http_code}\n" -X POST "${PLATFORM_URL}/wingman/mcp/admin/platform-integrations/self-hosted" -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "Content-Type: application/json" -d "{\"platform_url\": \"${PLATFORM_URL}\"}" ; echo CURL_DONE
+PLATFORM_URL="{{platform_url}}"; ADMIN_TOKEN="<TOKEN>"; curl -s -o /tmp/wingman-reg.json -w "HTTP:%{http_code}\n" -X POST "${PLATFORM_URL}/wingman/mcp/admin/platform-integrations/self-hosted" -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "Content-Type: application/json" -d "{\"platform_url\": \"${PLATFORM_URL}\"}"; unset ADMIN_TOKEN; echo CURL_DONE
 ```
 
-Pass `wait_for_pattern: "CURL_DONE"` and `timeout_ms: 15000` in the same `terminal_send_keys` call. No `-f` flag on curl — we want the HTTP code printed even on 4xx/5xx, and `CURL_DONE` runs unconditionally via `;` so the sentinel always fires.
+Pass `wait_for_pattern: "CURL_DONE"` and `timeout_ms: 15000` in the same `terminal_send_keys` call. No `-f` flag on curl — we want the HTTP code printed even on 4xx/5xx, and `CURL_DONE` runs unconditionally via `;` so the sentinel always fires. `unset ADMIN_TOKEN` scrubs the token from the shell environment after the call so a stray `env` in a later step can't leak it.
 
 `narrate` "waiting for the response" right after issuing the send_keys (the tool blocks until CURL_DONE or timeout — the narration runs over that wait).
 

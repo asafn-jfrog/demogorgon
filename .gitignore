@@ -6,6 +6,7 @@ dist/
 out/
 .DS_Store
 *.log
+logs/
 .env
 .env.local
 .vite/
