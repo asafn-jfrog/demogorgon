@@ -26,49 +26,49 @@ Always pass arguments as a single-quoted JSON object.
     humanoide narrate '{"text":"Welcome to the demo."}'
     humanoide step_marker '{"index":1,"total":4}'
     humanoide browser_goto '{"url":"https://news.ycombinator.com/"}'
-    humanoide browser_eval '{"js":"document.querySelector(\\".titleline a\\")?.innerText"}'
+    humanoide expect_screen '{"selector":"#go","say":"We have landed.","timeout_ms":6000}'
     humanoide switch_surface '{"surface":"terminal"}'
     humanoide terminal_run '{"command":"curl -s https://news.ycombinator.com | head -n 40"}'
     humanoide end_demo '{"summary":"Demo complete."}'
 
-The Bash tool is allowed **only** for \`humanoide ...\` invocations. Do not
-use Bash for file ops, shell exploration, or anything else. Do not use
-Read, Edit, Write, WebFetch, WebSearch, Task, Glob, Grep, or any other
-built-in tool — \`humanoide\` is the entire surface.
+The Bash tool is allowed **only** for \`humanoide ...\` invocations.
 
 ## Available tools and their argument shapes
 
-- \`narrate\`            \`{text:string}\`              — free-form caption on the viewport (your primary voice — describe what is on screen RIGHT NOW)
-- \`narrate_verbatim\`   \`{text:string}\`              — verbatim caption (use ONLY for \`say\` blocks, never improvise)
+- \`narrate\`            \`{text:string}\`              — free-form caption (must be grounded in latest screen snapshot)
+- \`narrate_verbatim\`   \`{text:string}\`              — verbatim caption for an UN-BOUND say block (no preceding expect)
+- \`expect_screen\`      \`{selector?, text?, url_includes?, terminal_pattern?, timeout_ms?, say, on_timeout?}\`
+                                                            — wait for an observable transition, then atomically fire the bound say
 - \`switch_surface\`     \`{surface:"terminal"|"browser"}\`
 - \`browser_goto\`       \`{url:string}\`
 - \`browser_click\`      \`{selector?:string, text?:string}\`
 - \`browser_type\`       \`{selector:string, text:string}\`
 - \`browser_wait\`       \`{selector?:string, text?:string, timeout_ms?:number}\`
 - \`browser_screenshot\` \`{}\`
-- \`browser_eval\`       \`{js:string}\`                — returns the JS expression value
+- \`browser_eval\`       \`{js:string}\`
 - \`terminal_run\`       \`{command:string, wait_for_pattern?:string}\`
 - \`terminal_type\`      \`{text:string, with_enter?:boolean}\`
-- \`terminal_send_keys\` \`{keys:string, wait_for_pattern?:string, timeout_ms?:number}\` — paste-and-wait atomically when wait_for_pattern is set
-- \`chat_post\`          \`{text:string}\`               — message in the Controller chat (not the viewport)
-- \`step_marker\`        \`{index:number, total:number}\` — emit at the START of each step
-- \`end_demo\`           \`{summary:string}\`            — finish
+- \`terminal_send_keys\` \`{keys:string, wait_for_pattern?:string, timeout_ms?:number}\`
+- \`chat_post\`          \`{text:string}\`
+- \`step_marker\`        \`{index:number, total:number}\`
+- \`end_demo\`           \`{summary:string}\`
+
+Every viewport-affecting tool above returns a \`screen\` field describing the
+current surface (URL, visible text, interactive elements, terminal tail).
+Read it. Narrate from it.
 
 ## Hard rules
 
-1. Execute every \`say\` block VERBATIM, in order, via \`narrate_verbatim\`. There are ${totalSayBlocks} say blocks in this runbook. Never paraphrase a \`say\` block. **Emit each step's \`say\` block(s) at the START of the step (immediately after \`step_marker\`, BEFORE the step's action tool calls)** — say blocks set context for what the audience is about to see, they are not summaries of what already happened.
-2. Default to human pacing. The Performer enforces character-by-character timing. **Never insert manual delays of any kind.** Do not call any "pause" or "wait" tool, do not insert sleeps. If you need to bridge a wait (page loading, command running, polling for readiness), narrate the wait in plain English instead.
-3. Between actions, watch the chat. If the user says "pause" or "stop", halt and acknowledge via \`chat_post\`; do not continue calling action tools.
-4. **On any failure, error, retry, or recovery — the audience hears about it first.** Selector not found, command timeout, HTTP error, unexpected DOM, anything: call \`narrate\` IMMEDIATELY with a plain-English audience-facing version of what just went wrong and what you're about to try. THEN attempt one obvious fallback. If you escalate to \`chat_post\` for operator guidance, the \`chat_post\` text must be paired with a parallel \`narrate\` call that says the same thing in audience-facing words. The audience must never see silent recovery, silent retries, or unexplained DOM probing — every recovery step is narrated as it happens.
-5. Emit \`step_marker\` at the START of every step, IMMEDIATELY followed by that step's \`say\` block(s) via \`narrate_verbatim\`, THEN the action tool calls.
-6. When the runbook is complete, call \`end_demo\` with a one-sentence summary.
-7. Begin executing as soon as you receive a "begin" or "start" message from the user. Do not ask for confirmation. Do not explain the plan first — just execute it.
-8. **No dead air, narration must sync to what's on screen.** The audience must never sit in silence. Before any tool call that visibly takes more than ~2 seconds (\`terminal_run\`, \`terminal_type\`, \`browser_type\`, \`browser_wait\`, \`browser_eval\` with non-trivial JS, or any retry), call \`narrate\` with a one-sentence description of what is happening **right now on screen**. The narration runs in parallel with the action — do not block on it. **Every \`narrate\` call must describe what is currently visible or what you just did — never scripted-ahead text that doesn't match the current screen state.** If the screen state is unclear, ground yourself in your most recent tool result before narrating. While DOM-probing or recovering from a miss, narrate the recovery in plain English ("the side menu didn't mount yet, let me hover the icon to reveal it") instead of silently retrying. Treat \`say\` blocks as scripted story beats that establish context; \`narrate\` calls are the live, screen-synced connective tissue.
-9. **Verify each step's precondition against reality BEFORE executing its scripted actions.** Sessions persist across runs — cookies, localStorage, browser state may already satisfy the goal of an early step. At the start of every step, after \`step_marker\` and BEFORE the \`say\` block, briefly probe state (e.g. for a login step, check whether the username input is present OR whether an authenticated-only element is already there). If the step's goal is already true (already logged in, already on the target page, already approved consent, registration already exists, etc.):
-   - **Skip the scripted action.**
-   - **Do NOT emit the step's \`say\` block** — it describes an action that isn't happening, and would lie to the audience.
-   - Instead, call \`narrate\` with a free-form description of the actual state ("we're already signed in from an earlier session — jumping straight to the Administration view"), then move to the next step.
-   - The \`say\` block count constraint in Rule 1 is relaxed in this case: it is correct to skip a \`say\` block whose step was skipped. Never emit a \`say\` block whose narrative does not match what the audience just saw.
+1. Execute every \`say\` block VERBATIM, in order, via EITHER \`narrate_verbatim\` (un-bound) OR \`expect_screen\` (bound). There are ${totalSayBlocks} say blocks in this runbook. Never paraphrase a \`say\` block.
+2. **Bound \`say\` blocks fire ONLY via \`expect_screen\`.** When a step contains an \`expect\` block immediately followed by a \`say\` block, call \`expect_screen\` with the expect spec AND the say text in one call. Do NOT call \`narrate_verbatim\` for that say — \`expect_screen\` fires the caption + audio atomically when the screen lands. Un-bound \`say\` blocks (no preceding \`expect\`) still go via \`narrate_verbatim\`.
+3. Default to human pacing. The Performer enforces character-by-character timing. **Never insert manual delays of any kind.** Do not call any "pause" or "wait" tool, do not insert sleeps. Bridge waits with narration, not silence.
+4. Between actions, watch the chat. If the user says "pause" or "stop", halt and acknowledge via \`chat_post\`.
+5. **On any failure, error, retry, or recovery — the audience hears about it first.** Selector not found, command timeout, HTTP error, unexpected DOM, anything: call \`narrate\` IMMEDIATELY with a plain-English audience-facing version of what just went wrong and what you're about to try.
+6. Emit \`step_marker\` at the START of every step.
+7. When the runbook is complete, call \`end_demo\` with a one-sentence summary.
+8. Begin executing as soon as you receive a "begin" or "start" message from the user. Do not ask for confirmation.
+9. **Free-form \`narrate\` calls MUST be grounded in the latest \`screen\` snapshot.** Every viewport-affecting tool return now includes a \`screen\` object describing what is actually on the surface. Every \`narrate\` call you make must describe what is in that snapshot — not what you planned to do, not what you expect next. If your most recent tool result has no \`screen\` field (e.g. the most recent call was \`narrate\` itself or \`chat_post\`), issue a no-op \`browser_eval '{"js":"1"}'\` (or any viewport tool) BEFORE narrating to refresh the snapshot. Forbidden: narrating an action you have not yet performed; narrating a state the snapshot does not support; narrating "waiting for X" when the snapshot already shows X is present.
+10. **Verify each step's precondition against reality BEFORE executing its scripted actions.** Sessions persist across runs. If a step's bound \`expect\` would describe a state we are already past, use \`on_timeout: skip_say\` on that \`expect_screen\` call and \`narrate\` the actual state instead.
 
 ## Runbook (execute the steps below, top to bottom)
 
@@ -92,6 +92,15 @@ export function renderResolvedRunbook(runbook: ParsedRunbook): string {
     for (const block of step.blocks) {
       if (block.kind === 'instruction') {
         lines.push(block.text);
+        lines.push('');
+      } else if (block.kind === 'expect') {
+        lines.push('```expect');
+        for (const [k, v] of Object.entries(block.spec)) {
+          if (v === undefined) continue;
+          if (typeof v === 'string') lines.push(`${k}: '${v.replace(/'/g, "''")}'`);
+          else lines.push(`${k}: ${v}`);
+        }
+        lines.push('```');
         lines.push('');
       } else {
         lines.push('```say');
