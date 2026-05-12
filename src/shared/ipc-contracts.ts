@@ -49,6 +49,12 @@ export const TerminalInputSchema = z.object({
 });
 export type TerminalInput = z.infer<typeof TerminalInputSchema>;
 
+export const TerminalResizeSchema = z.object({
+  cols: z.number().int().min(20).max(500),
+  rows: z.number().int().min(5).max(200),
+});
+export type TerminalResize = z.infer<typeof TerminalResizeSchema>;
+
 export const CursorMoveSchema = z.object({
   x: z.number(),
   y: z.number(),
@@ -97,6 +103,7 @@ export const CHANNELS = {
   NarrationAudio: 'narration:audio',
   // Viewport → main
   TerminalInput: 'viewport:terminal:input',
+  TerminalResize: 'viewport:terminal:resize',
 } as const;
 
 export type NarrationAudioPayload =

@@ -21,6 +21,7 @@ export interface ViewportApi {
   onTerminalData: (cb: (chunk: string) => void) => Unsubscribe;
   onUrlUpdate: (cb: (url: string) => void) => Unsubscribe;
   sendTerminalInput: (chunk: string) => void;
+  sendTerminalResize: (cols: number, rows: number) => void;
 }
 
 export function getControllerApi(): ControllerApi {

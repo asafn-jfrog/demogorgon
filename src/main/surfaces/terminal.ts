@@ -26,8 +26,8 @@ export class TerminalController {
     const shell = opts.shell ?? process.env['SHELL'] ?? '/bin/zsh';
     this.pty = spawn(shell, [], {
       name: 'xterm-color',
-      cols: opts.cols ?? 100,
-      rows: opts.rows ?? 30,
+      cols: opts.cols ?? 200,
+      rows: opts.rows ?? 50,
       cwd: opts.cwd ?? process.env['HOME'] ?? process.cwd(),
       env: cleanEnv(),
     });

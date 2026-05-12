@@ -18,18 +18,23 @@ export function TerminalView() {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(containerRef.current);
-    fit.fit();
 
     const api = getViewportApi();
+
+    const reportSize = () => {
+      try {
+        fit.fit();
+        api.sendTerminalResize(term.cols, term.rows);
+      } catch { /* ignore until mount stabilises */ }
+    };
+    reportSize();
+
     const offData = api.onTerminalData(chunk => term.write(chunk));
     const inputSub = term.onData(data => api.sendTerminalInput(data));
 
-    const onResize = () => {
-      try { fit.fit(); } catch { /* ignore until mount stabilises */ }
-    };
-    window.addEventListener('resize', onResize);
+    window.addEventListener('resize', reportSize);
     return () => {
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', reportSize);
       inputSub.dispose();
       offData();
       term.dispose();
