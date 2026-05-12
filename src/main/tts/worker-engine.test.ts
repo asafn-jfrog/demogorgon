@@ -65,4 +65,49 @@ describe('WorkerTtsEngine', () => {
     expect(args).toContain('--voice-dir');
     expect(args).toContain(VOICE_DIR);
   });
+
+  it('synthesize() does not resolve until the worker emits {kind:"ready"}', async () => {
+    const child = makeFakeChild();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+    });
+
+    const p = engine.synthesize('hi');
+    // No READY yet — synth line should NOT have been written.
+    await new Promise(r => setImmediate(r));
+    expect(child.stdin.write).not.toHaveBeenCalled();
+
+    // Send READY.
+    child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    // Let the synth-chain microtask + writeLine fire.
+    await new Promise(r => setTimeout(r, 5));
+    expect(child.stdin.write).toHaveBeenCalledTimes(1);
+    const firstWrite = (child.stdin.write.mock.calls[0]![0] as string);
+    expect(firstWrite).toMatch(/"cmd":"synth"/);
+
+    child.stdout.write('{"kind":"done","id":1,"ok":true}\n');
+    const result = await p;
+    expect(result.samples.length).toBe(0);
+    expect(result.sampleRate).toBe(22050);
+  });
+
+  it('rejects the first synth with buffered stderr when worker exits before READY', async () => {
+    const child = makeFakeChild();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+    });
+
+    const p = engine.synthesize('hi');
+    setImmediate(() => {
+      child.stderr.write('tts-worker: sherpa module not found\n');
+      child.emit('exit', 1, null);
+    });
+    await expect(p).rejects.toThrow(/sherpa module not found/);
+  });
 });
