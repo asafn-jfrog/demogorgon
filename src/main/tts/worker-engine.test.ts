@@ -110,4 +110,51 @@ describe('WorkerTtsEngine', () => {
     });
     await expect(p).rejects.toThrow(/sherpa module not found/);
   });
+
+  it('writes a synth command with id/text/rate and resolves on {ok:true}', async () => {
+    const child = makeFakeChild();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      speed: 1.3,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+    });
+
+    const p = engine.synthesize('hello world');
+    setImmediate(() => {
+      child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    });
+    // wait for synth line to flush, then send DONE
+    await new Promise(r => setTimeout(r, 5));
+    child.stdout.write('{"kind":"done","id":1,"ok":true}\n');
+    const result = await p;
+
+    const writtenLines = child.stdin.write.mock.calls.map(c => c[0] as string);
+    const synthLine = writtenLines.find(l => l.includes('"cmd":"synth"'));
+    expect(synthLine).toBeDefined();
+    const parsed = JSON.parse(synthLine!);
+    expect(parsed).toMatchObject({ cmd: 'synth', id: 1, text: 'hello world', rate: 1.3 });
+    expect(result.samples.length).toBe(0);
+  });
+
+  it('rejects with a plain Error (not AbortError) on {ok:false, err:"<msg>"}', async () => {
+    const child = makeFakeChild();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+    });
+
+    const p = engine.synthesize('hi');
+    setImmediate(() => {
+      child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    });
+    await new Promise(r => setTimeout(r, 5));
+    child.stdout.write('{"kind":"done","id":1,"ok":false,"err":"afplay crashed"}\n');
+
+    await expect(p).rejects.toMatchObject({ message: 'afplay crashed' });
+    await expect(p).rejects.not.toMatchObject({ name: 'AbortError' });
+  });
 });
