@@ -344,3 +344,149 @@ describe('TtsService — dispose', () => {
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('TtsService — whenIdle', () => {
+  it('resolves immediately when nothing has been queued', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 10 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    // Hard-fail if this hangs: race against a 50ms timeout.
+    let resolved = false;
+    await Promise.race([
+      svc.whenIdle().then(() => { resolved = true; }),
+      new Promise(r => setTimeout(r, 50)),
+    ]);
+    expect(resolved).toBe(true);
+  });
+
+  it('resolves only after the queued items finish synthesizing', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 25 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.speak(1, 'one');
+    svc.speak(2, 'two');
+    // Probe before drain: should NOT be resolved yet.
+    let resolvedEarly = false;
+    const idle = svc.whenIdle().then(() => { resolvedEarly = true; });
+    await flush(10);
+    expect(resolvedEarly).toBe(false);
+    // Wait for actual drain (2 items × 25ms each ≈ 50ms).
+    await idle;
+    expect(resolvedEarly).toBe(true);
+    const playEvents = sends.narration.filter(e => e.payload['kind'] === 'play');
+    expect(playEvents.map(e => e.payload['id'])).toEqual([1, 2]);
+  });
+
+  it('does NOT resolve while paused with items still queued', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 30 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.speak(1, 'one');
+    svc.speak(2, 'two');
+    await flush(5); // worker picks up id=1, id=2 is pending
+    svc.pause();    // aborts in-flight, queue still has [2]
+    await flush(40);
+
+    let resolved = false;
+    void svc.whenIdle().then(() => { resolved = true; });
+    await flush(50);
+    expect(resolved).toBe(false);
+
+    // Resume drains the pending item; whenIdle should resolve.
+    svc.resume();
+    await flush(80);
+    expect(resolved).toBe(true);
+  });
+
+  it('resolves on stop() even with items still in the queue', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 60 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.speak(1, 'a');
+    svc.speak(2, 'b');
+    await flush(10);
+    let resolved = false;
+    void svc.whenIdle().then(() => { resolved = true; });
+    svc.stop();
+    await flush(80);
+    expect(resolved).toBe(true);
+  });
+
+  it('multiple concurrent waiters all resolve on drain', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 20 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.speak(1, 'one');
+    const results: string[] = [];
+    const a = svc.whenIdle().then(() => results.push('a'));
+    const b = svc.whenIdle().then(() => results.push('b'));
+    const c = svc.whenIdle().then(() => results.push('c'));
+    await Promise.all([a, b, c]);
+    expect(results.sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('resolves when speak → drain → whenIdle (waiter registered post-drain)', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 15 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    svc.speak(1, 'one');
+    await flush(40);
+    let resolved = false;
+    await Promise.race([
+      svc.whenIdle().then(() => { resolved = true; }),
+      new Promise(r => setTimeout(r, 50)),
+    ]);
+    expect(resolved).toBe(true);
+  });
+
+  it('reset() resolves waiters that were waiting through a pause with a non-empty queue', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 200 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    // Two items: worker picks up id=1, id=2 stays in pending queue. After
+    // pause(), the abort exits drain() but the queue still holds [id=2], so
+    // isIdle() is false and waiters legitimately stay pending.
+    svc.speak(1, 'a');
+    svc.speak(2, 'b');
+    await flush(5);
+    svc.pause();
+    await flush(20);
+
+    let resolved = false;
+    void svc.whenIdle().then(() => { resolved = true; });
+    await flush(20);
+    expect(resolved).toBe(false); // paused with pending work, no drain has fired
+
+    svc.reset(); // clears queue → isIdle becomes true → resolveIdleWaiters
+    await flush(20);
+    expect(resolved).toBe(true);
+  });
+});

@@ -37,6 +37,7 @@ The Bash tool is allowed **only** for \`humanoide ...\` invocations.
 
 - \`narrate\`            \`{text:string}\`              — free-form caption (must be grounded in latest screen snapshot)
 - \`narrate_verbatim\`   \`{text:string}\`              — verbatim caption for an UN-BOUND say block (no preceding expect)
+- \`wait_for_narration\` \`{timeout_ms?:number}\`       — block until the TTS queue drains; use after a long say block when the next call would cut the audio
 - \`expect_screen\`      \`{selector?, text?, url_includes?, terminal_pattern?, timeout_ms?, say, on_timeout?}\`
                                                             — wait for an observable transition, then atomically fire the bound say
 - \`switch_surface\`     \`{surface:"terminal"|"browser"}\`
@@ -61,7 +62,7 @@ Read it. Narrate from it.
 
 1. Execute every \`say\` block VERBATIM, in order, via EITHER \`narrate_verbatim\` (un-bound) OR \`expect_screen\` (bound). There are ${totalSayBlocks} say blocks in this runbook. Never paraphrase a \`say\` block.
 2. **Bound \`say\` blocks fire ONLY via \`expect_screen\`.** When a step contains an \`expect\` block immediately followed by a \`say\` block, call \`expect_screen\` with the expect spec AND the say text in one call. Do NOT call \`narrate_verbatim\` for that say — \`expect_screen\` fires the caption + audio atomically when the screen lands. Un-bound \`say\` blocks (no preceding \`expect\`) still go via \`narrate_verbatim\`.
-3. Default to human pacing. The Performer enforces character-by-character timing. **Never insert manual delays of any kind.** Do not call any "pause" or "wait" tool, do not insert sleeps. Bridge waits with narration, not silence.
+3. Default to human pacing. The Performer enforces character-by-character timing. **Never insert manual delays of any kind for typing pace** — no \`pause\` for cosmetic timing, no sleeps. Bridge waits with narration, not silence. **Two exceptions, narrowly scoped:** (a) \`pause\` with a specific \`ms\` value when the runbook step explicitly tells you to — it's for letting in-flight TTS audio drain before a screen change or \`end_demo\`; (b) \`wait_for_narration\` to drain the TTS queue precisely — prefer this over an estimated \`pause\` whenever you need to wait for audio to finish before the next action.
 4. Between actions, watch the chat. If the user says "pause" or "stop", halt and acknowledge via \`chat_post\`.
 5. **On any failure, error, retry, or recovery — the audience hears about it first.** Selector not found, command timeout, HTTP error, unexpected DOM, anything: call \`narrate\` IMMEDIATELY with a plain-English audience-facing version of what just went wrong and what you're about to try.
 6. Emit \`step_marker\` at the START of every step.

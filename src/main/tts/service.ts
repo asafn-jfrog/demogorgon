@@ -43,6 +43,10 @@ export class TtsService {
   private inFlightController: AbortController | null = null;
   private inFlightItem: QueueItem | null = null; // TODO: expose for UI progress display
   private heldPcm: { id: number; result: TtsResult } | null = null;
+  // Resolvers waiting on `whenIdle()`. Drained inside `drain()`'s finally and
+  // in `stop()` / `disable()` / `dispose()` — any state transition that
+  // guarantees no further audio will play from the currently-tracked items.
+  private idleWaiters: Array<() => void> = [];
   private engine: TtsEngine;
   private sendToNarration: TtsServiceOptions['sendToNarration'];
   private sendToController: TtsServiceOptions['sendToController'];
@@ -115,6 +119,11 @@ export class TtsService {
     this.queue = [];
     this.heldPcm = null;
     this.sendToNarration(this.channelAudio, { kind: 'stop' });
+    // If the worker is mid-flight, drain()'s finally resolves waiters after
+    // the abort propagates and the loop exits. If the worker isn't running
+    // (stop called while idle or paused), resolve now — drain() won't be
+    // entered again with the queue empty.
+    if (this.isIdle()) this.resolveIdleWaiters();
   }
 
   /**
@@ -131,6 +140,9 @@ export class TtsService {
     this.heldPcm = null;
     if (this.inFlightController) this.inFlightController.abort();
     // workerRunning resets itself via the finally in drain()
+    // If reset is called while not running, drain()'s finally won't fire and
+    // any waiters held over from the prior demo would hang. Resolve them now.
+    if (this.isIdle()) this.resolveIdleWaiters();
   }
 
   /**
@@ -148,6 +160,9 @@ export class TtsService {
       text: `TTS disabled: ${reason}`,
       level: 'tool',
     });
+    // Same reasoning as stop(): drain()'s finally handles the mid-flight
+    // case; resolve now for the not-running case.
+    if (this.isIdle()) this.resolveIdleWaiters();
   }
 
   /**
@@ -161,6 +176,40 @@ export class TtsService {
     if (this.engine.dispose) {
       await this.engine.dispose();
     }
+  }
+
+  /**
+   * Resolves once the queue has fully drained — no in-flight synth and no
+   * pending items. With the `say` engine, the worker's `await synthesize()`
+   * blocks until macOS `say` exits, which is the same moment audio playback
+   * finishes; so "queue empty + workerRunning false" == "all audio played
+   * through CoreAudio". With engines that return PCM for the renderer's
+   * AudioQueue (e.g. sherpa-onnx), drain here means "synthesis complete" —
+   * the renderer may still be playing the most recently sent buffer for the
+   * length of `samples.length / sampleRate` seconds. (Out of scope for this
+   * iteration; the runbook agent uses `say`.)
+   *
+   * Resolves immediately if already idle. Multiple concurrent calls are fine;
+   * each gets its own resolver. Pausing does NOT resolve waiters — pause just
+   * defers work; the audio hasn't drained, it's deferred. Stop / disable /
+   * dispose DO resolve waiters: in those states no further audio will play
+   * from the currently-queued items.
+   */
+  whenIdle(): Promise<void> {
+    if (this.isIdle()) return Promise.resolve();
+    return new Promise<void>(resolve => {
+      this.idleWaiters.push(resolve);
+    });
+  }
+
+  private isIdle(): boolean {
+    return !this.workerRunning && this.queue.length === 0;
+  }
+
+  private resolveIdleWaiters(): void {
+    if (this.idleWaiters.length === 0) return;
+    const waiters = this.idleWaiters.splice(0);
+    for (const resolve of waiters) resolve();
   }
 
   /**
@@ -240,6 +289,12 @@ export class TtsService {
       }
     } finally {
       this.workerRunning = false;
+      // The loop exits when (a) the queue is empty, (b) state went paused, or
+      // (c) state went stopped. (a) and (c) are "no more audio coming from
+      // currently-tracked items" — resolve waiters. (b) leaves items in queue
+      // for a future resume(); don't resolve. isIdle() captures (a)+(c) and
+      // rejects (b), since pause never empties the queue.
+      if (this.isIdle()) this.resolveIdleWaiters();
     }
   }
 }
