@@ -157,4 +157,43 @@ describe('WorkerTtsEngine', () => {
     await expect(p).rejects.toMatchObject({ message: 'afplay crashed' });
     await expect(p).rejects.not.toMatchObject({ name: 'AbortError' });
   });
+
+  it('writes {cmd:"abort", id} on signal.abort() and rejects with AbortError', async () => {
+    const child = makeFakeChild();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+    });
+    const ac = new AbortController();
+    const p = engine.synthesize('hi', ac.signal);
+    setImmediate(() => {
+      child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    });
+    await new Promise(r => setTimeout(r, 5));
+    ac.abort();
+    // The engine should have written an abort line.
+    await new Promise(r => setImmediate(r));
+    const writtenLines = child.stdin.write.mock.calls.map(c => c[0] as string);
+    expect(writtenLines.some(l => l.includes('"cmd":"abort"') && l.includes('"id":1'))).toBe(true);
+
+    // Worker reports back the aborted done line.
+    child.stdout.write('{"kind":"done","id":1,"ok":false,"err":"aborted"}\n');
+    await expect(p).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('rejects immediately with AbortError when signal is pre-aborted, without spawning', async () => {
+    const spawnFn = vi.fn();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: spawnFn as any,
+    });
+    const ac = new AbortController();
+    ac.abort();
+    await expect(engine.synthesize('hi', ac.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(spawnFn).not.toHaveBeenCalled();
+  });
 });

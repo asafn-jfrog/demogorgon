@@ -81,7 +81,14 @@ export class WorkerTtsEngine implements TtsEngine {
     }
     const id = ++this.nextId;
     return new Promise<TtsResult>((resolve, reject) => {
-      this.inflight = { id, resolve, reject, signal };
+      const abortListener = () => {
+        if (this.inflight?.id !== id) return;   // already settled
+        this.writeLine({ cmd: 'abort', id });
+      };
+      this.inflight = { id, resolve, reject, signal, abortListener };
+      if (signal) {
+        signal.addEventListener('abort', abortListener, { once: true });
+      }
       this.writeLine({ cmd: 'synth', id, text, rate: this.speed });
     });
   }
