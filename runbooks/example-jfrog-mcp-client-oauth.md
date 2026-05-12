@@ -26,6 +26,7 @@ duration: "~45s"
 > - Every viewport-affecting tool return includes a `screen` field. Free-form `narrate` must describe what's in that snapshot.
 > - On failure or DOM probe — `narrate` the recovery in plain English BEFORE retrying.
 > - **Never narrate the actual access token, code, or password.**
+> - **Use `pause` to let TTS audio land before a screen change or `end_demo`.** Narration tools (`narrate`, `narrate_verbatim`, `expect_screen` bound-say) return *immediately* — the audio plays asynchronously. If the next tool call navigates the screen (e.g. clicking Connect, which redirects to OAuth) or ends the demo, it'll cut off the spoken caption mid-sentence. Insert `pause` with `ms` ≈ word-count × 350 (rough estimate at the default `say` rate ~170 wpm) right after the audio-bearing call. Specifically: in Step 1 after the bound walk-through caption fires, `pause` ~6000ms before clicking Connect; in Step 4 after the verbatim wrap-up, `pause` ~13000ms before `end_demo`. Without these the audience hears half the line.
 > - **Inspector quirks the demo assumes are pre-handled** (do NOT spend tool calls on these): (1) The Inspector defaults to STDIO transport and "Via Proxy" connection mode — both correct for what we want, but the URL field and transport are pre-seeded by Step 1's `browser_eval` so no dropdown clicks are needed. (2) If the UI flashes any "session token" or "Configuration" warning at any point, **ignore it** — the underlying call goes through anyway when `DANGEROUSLY_OMIT_AUTH=true` is set on the proxy (which our launcher does). Do not switch to Direct mode and do not try to find a token. (3) `browser_type` on the URL input appends to existing content; we don't use it — Step 1's eval sets the value via the React-native setter trick instead.
 
 ## Step 1 — Land on the Inspector, pre-seed config, and connect
@@ -59,13 +60,20 @@ timeout_ms: 8000
 ```
 
 ```say
-Three things are already filled in here. Transport is Streamable HTTP — the right one for an HTTP-based MCP server. Connection is Via Proxy — so the Inspector's local proxy handles CORS. And the Server URL points at the JFrog MCP. One click on Connect, and we're off.
+The server URL is already filled in — pointing at our JFrog environment on localhost, port 8082. One click on Connect.
 ```
 
-Then `narrate` "clicking Connect — this triggers RFC 9728 OAuth discovery" and `browser_click` by visible text: `{"text":"Connect"}`. Observed reliability beats the `[data-testid="connect-button"]` selector in this Inspector build (the testid is in the source bundle but the element is not always in the DOM at first paint — likely a collapsed-sidebar artifact). If two "Connect" buttons exist (the sidebar one + a header re-connect after a prior session), the first click target is fine for our purposes; both initiate the same Connect flow.
+The bound caption above is ~19 words / ~7s of audio at the default `say` rate. **After `expect_screen` returns, your next two tool calls MUST be, in this exact order:**
+
+1. `pause` with `{"ms": 2000}` — short buffer so the caption finishes before the screen redirects. Do not skip; do not lengthen. Your own reasoning latency between calls already provides the bulk of the cover; this small `pause` just absorbs the tail of the caption audio so the click doesn't cut "One click on Connect" mid-syllable.
+2. `browser_click` with `{"text": "Connect"}` — visible-text match. The `[data-testid="connect-button"]` selector is in the source bundle but not reliably in the DOM at first paint, so prefer visible text. If two "Connect" buttons exist (sidebar + header re-connect after a prior session), the first hit target is fine; both initiate the same Connect flow.
+
+Do **not** insert an extra `narrate` ("Clicking Connect…") between the pause and the click — the bound caption already ends on "One click on Connect", which IS the cue. Adding another narration creates a TTS queue that runs after the screen redirects, so the audience hears "Clicking Connect" *while looking at the OAuth page*.
 
 ## Step 2 — Complete the OAuth handshake on JFrog
-Emit step_marker. After Connect, the BrowserView navigates into the JFrog OAuth flow. `narrate` "JFrog took over the window — this is its OAuth authorization page". Probe state with `browser_eval`:
+Emit step_marker. **Do not narrate "JFrog took over the window" — the audience can see it.** Every line of free-form `narrate` in this step queues behind the prior step's TTS, so observational lines drift 10+ seconds behind the visible state. The agent's natural reasoning latency already provides the pacing — narrate ONLY proactive cues that pair with an action.
+
+Probe state with `browser_eval` (no narration before this — straight probe):
 
 ```
 (function(){
@@ -77,27 +85,29 @@ Emit step_marker. After Connect, the BrowserView navigates into the JFrog OAuth 
 })()
 ```
 
-Branch, narrating the path BEFORE acting:
+Branch on the probe result. Each branch fires **exactly one** `narrate` tightly paired with its action — no narration before the action, no narration after.
 
-- **hasLogin: true** → `narrate` "JFrog wants us to sign in — typing the admin username now". `browser_type` on `input[name='username']` with `{{username}}`. Then `narrate` "and the password". `browser_type` on `input[name='password']` with `{{password}}`. Submit via `browser_eval`:
+- **hasLogin: true** → narration + action pair, in order:
+  1. `narrate` `{"text": "Signing in as admin — username and password."}` (one line, covers both fields; do NOT also narrate "and the password" between fields)
+  2. `browser_type` `input[name='username']` with `{{username}}`
+  3. `browser_type` `input[name='password']` with `{{password}}`
+  4. `browser_eval` `document.querySelector('form').requestSubmit()`
 
-  ```
-  document.querySelector('form').requestSubmit()
-  ```
+  **Do not** `browser_click` any "Login" / "Sign in" button — the login button in this JFrog build has no stable selector, and any extra button click after `form.requestSubmit()` races the submission and clears the password field. Go *straight* to `form.requestSubmit()`. After submit, re-probe state with the same `browser_eval` — do NOT narrate "waiting for consent screen"; if consent renders next, fall into the `hasApprove` branch below.
 
-  **Do not** `browser_click` any "Login" / "Sign in" button — the login button in this JFrog build has no stable selector, and any extra button click after `form.requestSubmit()` races the submission and clears the password field. Go *straight* to `form.requestSubmit()` and *stop*. After submit, `narrate` "waiting for the OAuth consent screen to land" and re-probe with the same state check. The consent page usually renders within ~1.5s.
+- **hasApprove: true** → narration + action pair, in order:
+  1. `narrate` `{"text": "Approving access for the MCP client."}`
+  2. `browser_click` the approve button. Try visible-text `{"text": "Allow"}` first (works in this JFrog build); if that misses, fall back to `browser_eval`:
 
-- **hasApprove: true** → `narrate` "consent screen — approving". Click the approve button. If `button[data-cy*="approve" i]` doesn't exist, fall back via `browser_eval`:
+     ```
+     (function(){
+       var btn = Array.from(document.querySelectorAll('button')).find(b => /^(approve|authorize|allow|grant)$/i.test((b.innerText||'').trim()));
+       if (btn) { btn.click(); return 'clicked:'+btn.innerText; }
+       return 'no approve button found';
+     })()
+     ```
 
-  ```
-  (function(){
-    var btn = Array.from(document.querySelectorAll('button')).find(b => /^(approve|authorize|allow|grant)$/i.test((b.innerText||'').trim()));
-    if (btn) { btn.click(); return 'clicked:'+btn.innerText; }
-    return 'no approve button found';
-  })()
-  ```
-
-- **neither, URL already at `127.0.0.1:6274`** → the redirect skipped both screens (already-trusted client from a prior session). `narrate` "JFrog auto-approved — we were already trusted from a prior session." Skip to Step 3.
+- **neither, URL already at `127.0.0.1:6274`** → the redirect skipped both screens. Fire `narrate` `{"text": "Already trusted from a prior session — straight through."}` and skip to Step 3.
 
 After acting, call `expect_screen` with the spec + bound say below — the caption fires the instant the Inspector lands back at port 6274 with a token.
 
@@ -143,13 +153,19 @@ Then `narrate` ONE sentence with the count only — leave the actual tool name r
 ## Step 4 — Read out the tool list, wrap up, thank the audience
 Emit step_marker. The agent already has the tool-name array from Step 3's `browser_eval`. Pick **5 to 10 actual names from that array** — **no inventing** — and group them by what they touch (repositories / projects / artifacts / builds / security / access). Pick names that imply a verb + noun and are immediately legible to a non-JFrog audience; skip anything cryptic or numeric.
 
-`narrate` the grouped readout. Concrete shape (substitute real names from the array):
+**Underscore-to-space rule:** when you speak any tool name, replace every `_` with a space. `list_projects` → "list projects", `access_tokens_create` → "access tokens create". Internal selection logic still uses the underscore form (that's what's in the array); only the *spoken* version drops them.
 
-> "For repositories there's `list_repositories` and `create_repository`. For projects, `list_projects` and `create_project`. For access control, `access_tokens_list` and `access_tokens_create`. For artifacts, `search_artifacts` and `get_artifact_properties`."
+**After step_marker, your next two tool calls MUST be, in this exact order, AND THEN YOU STOP — do not call `end_demo`, do not issue any further tool calls, do not pause, do not narrate again. The presenter will stop the demo manually via the UI once the audio queue has drained.**
 
-Read no more than 10 names. Cluster them so the audience hears categories, not a flat list. If the array doesn't cleanly split into categories, pick the 5–8 most evocative names and read them as a single group.
+1. `narrate` with `{"text": "<the grouped readout — 5-10 names with underscores replaced by spaces, clustered by category>"}`. Concrete shape (substitute real names from the Step 3 array):
 
-Then `narrate_verbatim` the closing block below — verbatim so the wording lands exactly. After it returns, call `end_demo` with the summary line `"We pointed an MCP client at a JFrog server, watched it complete OAuth, and listed the full JFrog tools surface — end to end."`
+   > "For repositories there's list repositories and create repository. For projects, list projects and create project. For access control, access tokens list and access tokens create. For artifacts, search artifacts and get artifact properties."
+
+   Cap at 10 names. Cluster them so the audience hears categories, not a flat list. If the array doesn't cleanly split into categories, pick the 5–8 most evocative names as a single group.
+
+2. `narrate_verbatim` with the closing block below — verbatim so the wording lands exactly.
+
+**Why no `end_demo`:** earlier runs called `end_demo` after the wrap-up, which tore down the audio player while the wrap-up TTS was still queued — the audience never heard "Thanks for watching." Leaving the demo in `running` lets the audio queue drain at TTS pace. The presenter stops the demo manually when they hear the closing line finish. **Stop after the `narrate_verbatim` and wait.**
 
 ```say
 That's the demo. One OAuth handshake, one tool catalog, and the entire JFrog automation surface is unlocked for any MCP-compatible client — IDEs, chat clients, custom agents, anything that speaks the protocol. Thanks for watching.
