@@ -12,182 +12,256 @@ variables:
 duration: "~3 min"
 ---
 
+> **Director's notes for this runbook**
+> - **Verify the precondition of each step against the real page state BEFORE executing the script.** Sessions persist across demo runs — cookies and localStorage may already satisfy early steps (already logged in, already approved OAuth consent, already on the target page). If a step's goal is already true, skip the action AND skip its `say` block, and instead `narrate` the actual state in free-form.
+> - Emit each `say` block at the START of its step (after `step_marker`, BEFORE the action tool calls) — **but only when the step's action is actually going to execute**. Say blocks describe the action; if the action is skipped, the say block would lie to the audience.
+> - Every action longer than ~2s gets a live `narrate` describing what is on screen right now. Never narrate ahead of the screen — describe the current state.
+> - On any failure, retry, or DOM probe — `narrate` the recovery in plain English BEFORE retrying. The audience must hear every move.
+> - Do not call any "pause" tool. The performer's typing pace handles human-readable timing. Bridge waits with narration, not silence.
+
 ## Step 1 — Land on the JFrog login screen
-Call step_marker for this step. Wait a beat for the login page to finish painting so the audience sees the JFrog logo and the username / password fields.
+Emit step_marker. **Precondition check first** — before emitting any say block, probe the page state with browser_eval to determine which world we are in:
+
+```
+(function(){
+  var u = document.querySelector('input[name="username"]');
+  var adminBtn = document.querySelector('button[data-cy="toggleMenuButton-administration"]');
+  return {atLogin: !!u, authed: !!adminBtn, url: location.pathname};
+})()
+```
+
+- If the result shows `atLogin: true` (we're on the login form): emit the say block below, then silently run the wizard-suppression eval. Step 2 will proceed normally.
+- If the result shows `authed: true` (a prior session is still active): **do NOT emit the say block here, do NOT emit the say block in Step 2**. Instead, `narrate` the actual state: "Looks like we're still signed in from an earlier session — I'll re-frame the demo. We've already got the admin context; jumping straight to the access-token UI to mint the credential we need for Wingman." Then run the wizard-suppression eval and proceed directly to Step 3.
+- If neither (some unexpected state): `narrate` the discrepancy and chat_post for guidance, then attempt browser_goto back to the start_url.
+
+Wizard-suppression eval (run in both authed and login states — it's harmless and pre-arms the post-login flow):
+
+```
+localStorage.setItem('blockWizard', '["artifactory","mc","xray"]'); 'ok'
+```
 
 ```say
 Here's a freshly deployed JFrog Platform. I'm going to walk through what a brand-new operator does on day one — sign in as the admin, mint an admin access token, and then hand that token to the Wingman MCP self-hosted onboarding endpoint over curl. The whole flow takes about a minute.
 ```
 
-## Step 2 — Sign in as admin
-Use browser_type to fill the username field `input[name='username']` with `{{username}}`, then the password field `input[name='password']` with `{{password}}`. Type at a human pace so the audience can read each character.
+## Step 2 — Sign in as admin (skip-if-already-authenticated)
+**Skip this entire step (no step_marker, no say block, no actions)** if Step 1's precondition probe returned `authed: true`. Step 1's free-form `narrate` already covered the transition.
 
-Once both fields are filled, submit the form via browser_eval:
+If we reached this step, emit step_marker, then the say block, then before typing each field call `narrate` with a short live description ("typing the admin username", "and the password"). Use browser_type on `input[name='username']` with `{{username}}`, then `input[name='password']` with `{{password}}`. Submit via browser_eval:
 
 ```
 document.querySelector("form").requestSubmit()
 ```
 
-The login button in this build has no stable visible text or data-cy attribute, so do not attempt a browser_click — go straight to the form submit. Then browser_wait for the selector `button[data-cy='toggleMenuButton-administration']` (it only exists on the authenticated home view) to confirm the sign-in worked.
+The login button in this build has no stable selector — go straight to form submit, do not attempt browser_click on it. After submit, `narrate` "waiting for the authenticated home view" and then browser_wait for `button[data-cy='toggleMenuButton-administration']`.
 
 ```say
 I'm typing the admin username and password the same way a real operator would. Nothing fancy — just the bootstrap credentials this fresh instance was provisioned with. In a real environment you'd be using SSO or a vault-managed secret here.
 ```
 
 ## Step 3 — Open the Administration area
-Call step_marker. The Administration nav is two-tier in this build:
-
-1. Click `button[data-cy='toggleMenuButton-administration']` to select the Administration domain.
-2. Then click `button[data-cy='toggleSideFrame']` to expand the side frame that contains the User Management / Access Tokens entries. Without this second click, the `sideFrameItem*` buttons are not mounted in the DOM.
+Emit step_marker, then the say block. Then click `button[data-cy='toggleMenuButton-administration']`. The left side-frame appears with category icons; the sub-entries inside it are revealed by a hover menu, not statically mounted.
 
 ```say
 The Administration panel is where everything that's not day-to-day artifact work lives — users, permissions, repositories, and — what we want — access tokens.
 ```
 
-## Step 4 — Drill into User Management → Access Tokens
-Click `button[data-cy='sideFrameItemUserManagement']` to open the User Management group, then click `button[data-cy='sideFrameItemAccessTokens']` to navigate to the Access Tokens screen. Wait briefly for the access-tokens table to render before continuing.
+## Step 4 — Drill into Access Tokens
+Emit step_marker, then the say block. The Access Tokens entry lives inside the User Management hover menu — its data-cy is `sideFrameHoverMenuItemAccessTokens` (note the **HoverMenu** prefix). The element is positioned by a hover popup, so cursor-tween clicks miss its hit box.
 
-If either `sideFrameItem*` selector is not found within a couple of seconds, the side frame may not have stayed open. Re-run Step 3's second click (`button[data-cy='toggleSideFrame']`) once and retry. As a last-resort discovery aid, you can enumerate the visible side-frame entries with:
+Before clicking, `narrate` "drilling into the User Management hover menu to find Access Tokens". Then click it programmatically via browser_eval:
 
 ```
-Array.from(document.querySelectorAll('[data-cy^="sideFrameItem"]')).map(e => e.getAttribute('data-cy'))
+(function(){
+  var el = document.querySelector('[data-cy="sideFrameHoverMenuItemAccessTokens"]');
+  if (!el) return 'not-found';
+  el.click();
+  return 'clicked';
+})()
 ```
 
-and use the matching attribute — but only fall back to this if the named selectors above don't resolve.
+If the result is `not-found`, the hover menu hasn't mounted yet. **Narrate the recovery** ("the menu didn't pop up — let me hover the User Management icon to reveal it"), then dispatch a mouseenter on the User Management icon and retry:
+
+```
+(function(){
+  var um = document.querySelector('[data-cy*="UserManagement" i]');
+  if (um) um.dispatchEvent(new MouseEvent('mouseenter', {bubbles:true}));
+  return um ? um.getAttribute('data-cy') : 'no-user-mgmt';
+})()
+```
+
+Then re-run the first eval. As a last-resort discovery aid (also narrate before probing — "let me see what hover-menu entries are actually mounted"):
+
+```
+Array.from(document.querySelectorAll('[data-cy*="HoverMenu" i]')).map(e => e.getAttribute('data-cy'))
+```
+
+After clicking succeeds, `narrate` "the Access Tokens page is loading" and browser_wait for `button[data-cy='generateAdminTokenBtn']`.
 
 ```say
 Access tokens are JFrog's first-class way to talk to the platform programmatically. Each token carries a scope and an expiry, and you can mint them, list them, and revoke them — all from this page. We need an admin-scoped one so the Wingman MCP onboarding endpoint will accept it.
 ```
 
 ## Step 5 — Generate an admin token
-Call step_marker. Click `button[data-cy='generateAdminTokenBtn']`. A modal dialog titled "Generate token" appears.
+Emit step_marker, then the say block. Then `narrate` "clicking the Generate admin token button" and click `button[data-cy='generateAdminTokenBtn']`. A modal "Generate token" appears.
 
-In that dialog, click the primary confirm button: `div[aria-label="Generate token"] button.el-button--primary`.
+`narrate` "confirming generation in the modal" and click the primary confirm button `div[aria-label="Generate token"] button.el-button--primary`.
 
-Then wait for the freshly-minted token to render — the value lands inside `p[data-cy="scopedToken"]`. Use browser_wait with that selector before continuing.
+`narrate` "waiting for the token to render in the dialog" and browser_wait for `p[data-cy="scopedToken"]`.
 
 ```say
 JFrog generates the token right here in the browser — it never round-trips through email or a separate provisioning UI. This is the one and only time we'll see the full value, so I'm going to grab it out of the DOM in the next step before it disappears.
 ```
 
 ## Step 6 — Capture the token
-Use browser_eval with the expression:
+Emit step_marker, then the say block. Then `narrate` "pulling the token value out of the DOM now" and use browser_eval:
 
 ```
 document.querySelector('p[data-cy="scopedToken"]')?.innerText?.trim()
 ```
 
-Read the returned value. It is the bearer token we will use against the Wingman MCP admin endpoint. Hold onto it for the next step — you will pass it into the terminal command verbatim. Do NOT narrate the token value out loud; it is a credential.
+Hold the returned value for the next step. **Do not** include the token value in any `narrate` or `narrate_verbatim` text — it is a credential.
 
 ```say
-Got it — I've pulled the token straight out of the page. I'm not going to read it on camera for obvious reasons, but it's now in hand and ready to be used as a bearer credential.
+The token is rendered in the dialog right in front of us. I'm going to grab it straight out of the DOM — no email, no clipboard, just a single read. The value never leaves this machine, and I won't read it on camera for obvious reasons.
 ```
 
 ## Step 7 — Switch to the terminal surface
-Call switch_surface with `{"surface":"terminal"}`. Pause a beat so the audience clearly registers the change of context from a browser window to a shell.
+Emit step_marker, then the say block (the say block IS the audience's narration for the surface switch — no extra narrate needed here). Then call switch_surface with `{"surface":"terminal"}`.
 
 ```say
 Now I'm switching off the GUI and over to a terminal. From the audience's perspective the same operator is doing the same job — but instead of clicking through screens, we're going to make one single HTTPS call.
 ```
 
 ## Step 8 — Register the platform integration via curl
-Call step_marker. Use terminal_run with the following command. Substitute the token you captured in Step 6 in place of `<TOKEN>` — keep the surrounding quotes intact.
+Emit step_marker, then the say block. Then `narrate` "pasting the registration call — the token sits in the Authorization header, the body just tells Wingman this platform's URL".
+
+Use **`terminal_send_keys`** with both `keys` and `wait_for_pattern` in a single call. This pastes the command instantly AND blocks on the sentinel atomically — no race window between paste and wait. Two separate calls (send_keys then terminal_run) will miss the sentinel if the curl completes during the gap.
+
+The `keys` payload, with `<TOKEN>` substituted from Step 6 (single line — line continuations don't survive `terminal_send_keys` cleanly). The trailing `\r` triggers Enter:
 
 ```
-PLATFORM_URL="{{platform_url}}" \
-ADMIN_TOKEN="<TOKEN>" \
-curl -sf -X POST "${PLATFORM_URL}/wingman/mcp/admin/platform-integrations/self-hosted" \
-  -H "Authorization: Bearer ${ADMIN_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d "{\"platform_url\": \"${PLATFORM_URL}\"}"
+PLATFORM_URL="{{platform_url}}" ADMIN_TOKEN="<TOKEN>" curl -s -o /tmp/wingman-reg.json -w "HTTP:%{http_code}\n" -X POST "${PLATFORM_URL}/wingman/mcp/admin/platform-integrations/self-hosted" -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "Content-Type: application/json" -d "{\"platform_url\": \"${PLATFORM_URL}\"}" ; echo CURL_DONE
 ```
 
-Wait for the response. A 2xx with a JSON body means the self-hosted platform is now registered with Wingman MCP.
+Pass `wait_for_pattern: "CURL_DONE"` and `timeout_ms: 15000` in the same `terminal_send_keys` call. No `-f` flag on curl — we want the HTTP code printed even on 4xx/5xx, and `CURL_DONE` runs unconditionally via `;` so the sentinel always fires.
+
+`narrate` "waiting for the response" right after issuing the send_keys (the tool blocks until CURL_DONE or timeout — the narration runs over that wait).
+
+When the call returns, the line just above `CURL_DONE` in the terminal shows `HTTP:NNN`. `narrate` the result based on what you see on screen: a 2xx is success ("Wingman accepted the registration"), a 409 means it was already registered earlier ("looks like this platform was already registered — that's fine, we have the linkage"), anything else is an error to chat_post AND narrate to the audience in parallel.
 
 ```say
-And that's the entire registration handshake. One POST to the Wingman MCP admin endpoint, authenticated with the admin token we minted in the UI, telling Wingman the URL of this self-hosted platform. From this point on, the MCP server knows how to reach back into this JFrog instance whenever an agent asks it to.
+Here's the registration handshake — one POST to the Wingman MCP admin endpoint, authenticated with the admin token we just minted, telling Wingman the URL of this self-hosted platform. Once this lands, the MCP server knows how to reach back into this JFrog instance whenever an agent asks it to.
 ```
 
 ## Step 9 — Launch the MCP Inspector
-Call step_marker. The platform is registered, but registration alone is invisible — let's prove an MCP client can actually reach it.
+Emit step_marker, then the say block. Then `narrate` "starting the MCP Inspector in the background — on a cold cache npx takes 30 to 60 seconds to download it".
 
-Still on the terminal surface, use terminal_run to start Anthropic's official inspector in the background:
+Two-stage launch. **Every** `terminal_run` in this step must pass an explicit `wait_for_pattern` arg — the default prompt-wait gets confused by long-running and background commands.
 
-```
-MCP_AUTO_OPEN_ENABLED=false DANGEROUSLY_OMIT_AUTH=true \
-  npx -y @modelcontextprotocol/inspector > /tmp/mcp-inspector.log 2>&1 &
-```
-
-Then wait for the inspector's HTTP port to open before continuing:
+**Stage 1: launch detached.** Run the inspector inside a subshell so the parent pty returns to its prompt immediately. The `< /dev/null` is essential to prevent the npx child from inheriting the pty's stdin (which would wedge the terminal). Use `terminal_run` with `wait_for_pattern: "INSPECTOR_LAUNCHED"`:
 
 ```
-until curl -sf {{inspector_url}} > /dev/null; do sleep 1; done && echo inspector-ready
+(MCP_AUTO_OPEN_ENABLED=false DANGEROUSLY_OMIT_AUTH=true npx -y @modelcontextprotocol/inspector > /tmp/mcp-inspector.log 2>&1 < /dev/null &) ; echo INSPECTOR_LAUNCHED
 ```
 
-`MCP_AUTO_OPEN_ENABLED=false` keeps the inspector from spawning a system browser (we want our embedded one). `DANGEROUSLY_OMIT_AUTH=true` skips the inspector's own proxy auth token — fine because this is a local-only demo.
+**Stage 2: poll for readiness.** `narrate` "polling for the Inspector's port to come up — could take up to a minute on first run". Then `terminal_run` with `wait_for_pattern: "INSPECTOR_READY"` and `timeout_ms: 90000`:
+
+```
+for i in $(seq 1 90); do
+  if curl -sf {{inspector_url}} > /dev/null 2>&1; then echo INSPECTOR_READY; break; fi
+  sleep 1
+done
+```
+
+If `INSPECTOR_READY` never appears, **narrate** the failure ("the inspector didn't come up — let me peek at its log") then dump the log via a third `terminal_run` with `wait_for_pattern: "---END---"`:
+
+```
+tail -n 40 /tmp/mcp-inspector.log 2>&1 ; echo ---END---
+```
+
+`MCP_AUTO_OPEN_ENABLED=false` stops the inspector from spawning a system browser. `DANGEROUSLY_OMIT_AUTH=true` skips its proxy auth token (fine for a local-only demo).
 
 ```say
 The MCP Inspector is Anthropic's official MCP debugger — one npx command, no install. I'm starting it in the background. In a few seconds we'll have a local UI on port 6274 that knows how to speak MCP to any compliant server.
 ```
 
 ## Step 10 — Open the Inspector in the embedded browser
-switch_surface back to `{"surface":"browser"}`. Then browser_goto `{{inspector_url}}`. Wait for the inspector's UI to render — look for the visible text "MCP Inspector" or a "Connect" button.
+Emit step_marker, then the say block. Then `narrate` "switching back to the browser surface and loading the Inspector UI on port 6274". Then switch_surface to `{"surface":"browser"}` and browser_goto `{{inspector_url}}`. browser_wait for visible text "MCP Inspector" or a "Connect" button.
 
 ```say
 The audience is now looking at the Inspector itself. Empty state — no server connected yet. From its perspective, it has no idea Wingman MCP exists. I'm going to point it at our newly-registered self-hosted instance and watch the OAuth handshake play out.
 ```
 
 ## Step 11 — Point the Inspector at Wingman MCP
-The Inspector UI presents a transport selector, a URL field, and a Connect button. Specifically:
+Emit step_marker, then the say block. The Inspector UI has a transport selector, a URL field, and a Connect button.
 
-1. Set transport to **"Streamable HTTP"** (it may be the default; if so, leave it). If a dropdown is present, click it and pick that option. The selector may be `select` or a custom combobox — use browser_eval to find an element with text matching `Streamable HTTP` if needed.
-2. Locate the URL input and use browser_type to fill it with `{{mcp_endpoint}}`. The input typically has placeholder text "URL" or "Server URL"; if a selector isn't obvious, run:
+`narrate` "checking the transport selector" and ensure transport is **"Streamable HTTP"**. If a dropdown shows a different value, click it and pick that option. If selectors aren't obvious, browser_eval to find an element with text matching `Streamable HTTP`.
+
+`narrate` "pasting the Wingman MCP URL into the server-URL field" and use browser_type on the URL input with `{{mcp_endpoint}}`. If the input selector isn't obvious, probe with:
 
 ```
 Array.from(document.querySelectorAll('input')).map(e => ({name: e.name, ph: e.placeholder}))
 ```
 
-and pick the one whose placeholder mentions URL or server.
+and pick the one whose placeholder mentions URL or server. `narrate` what you found ("input number two has placeholder 'Server URL', that's the one").
 
-3. Click the "Connect" button (visible text "Connect").
+`narrate` "clicking Connect now" and click the "Connect" button (visible text "Connect").
 
 ```say
 Three things — pick the transport, paste the server URL, hit Connect. That URL is exactly what we registered with the admin endpoint a minute ago. The Inspector knows nothing else about this server, no credentials, no shared secret.
 ```
 
 ## Step 12 — Walk through the OAuth handshake
-Wingman MCP will refuse the unauthenticated connection and respond with OAuth metadata pointing at JFrog as the identity provider. The Inspector then drives the OAuth dance: it navigates the embedded browser to JFrog's `/ui/authorization` (or similar) consent page.
+Emit step_marker, then the say block. Then `narrate` "Wingman just responded with OAuth metadata — the Inspector is redirecting us to JFrog's consent page".
 
-Because we are already signed in as `admin` from Steps 1–2, JFrog should display a consent / approve screen rather than another login prompt. Click the approve / authorize button. If the page instead shows a login form, type `{{username}}` / `{{password}}` again and submit, then approve.
+**Precondition check** — the OAuth flow has three possible landing states. Probe with browser_eval **after the redirect settles**:
 
-After approval, the browser is redirected back to the Inspector's callback URL with an authorization code. The Inspector exchanges that code for a bearer token and re-issues the MCP initialize handshake.
+```
+(function(){
+  return {
+    url: location.href,
+    hasLogin: !!document.querySelector('input[name="username"]'),
+    hasApprove: !!document.querySelector('button[data-cy*="approve" i], button[data-cy*="authorize" i]') || /approve|authorize/i.test(document.body.innerText),
+    alreadyConnected: /Tools|Connected/i.test(document.body.innerText)
+  };
+})()
+```
 
-Use browser_wait for a selector that indicates a connected state — typically the appearance of a tool list, or visible text like "Tools" or "Connected".
+Branch based on the result, narrating which path you're taking BEFORE acting:
+
+- **alreadyConnected: true** — the Inspector already had a cached OAuth token from a prior run. `narrate` "the Inspector already had a fresh OAuth token cached from a previous session — we're connected directly with no consent screen this time". Skip the rest of this step's actions and proceed to Step 13.
+- **hasLogin: true** — JFrog wants us to sign in. `narrate` "JFrog is asking us to sign in again for the OAuth flow — typing the credentials". browser_type the username / password and submit via form.requestSubmit(). After login, the consent page should appear; fall through to the `hasApprove` branch.
+- **hasApprove: true** — consent page. `narrate` "JFrog is showing the consent screen — clicking approve to grant the Inspector access". Click the approve button.
+
+After the appropriate action, `narrate` "OAuth callback redirecting back to the Inspector — exchanging the code for a token", then browser_wait for a connected-state indicator (tools list or visible text "Tools" / "Connected").
 
 ```say
 This is the moment the demo exists for. Wingman MCP just told the Inspector "you need to authenticate first, and here's where to go". The Inspector opened JFrog's OAuth consent page. We approve, JFrog hands back a token, and now the Inspector is holding a credential that's scoped to *us as a user*, not the admin token we used for registration. That's the whole OAuth-protected MCP story in about five seconds.
 ```
 
 ## Step 13 — Browse the tool list
-Once connected, the Inspector renders the list of tools the server exposes. Pause on the tools panel so the audience can read a few names. Use browser_eval to read the visible tool names:
+Emit step_marker, then the say block. Then `narrate` "the Inspector is now showing the list of tools Wingman exposes — let me read what's actually there". Use browser_eval to read visible tool names:
 
 ```
 Array.from(document.querySelectorAll('[data-testid*="tool" i], button')).map(e => e.innerText).filter(Boolean).slice(0, 20)
 ```
 
-Pick out two or three names with semantic meaning (anything obviously about repositories, artifacts, security, packages, or the like) and call them out by name in narration. Do not invent — only mention what the page actually shows.
+Pick two or three names with semantic meaning (repositories, artifacts, security, packages, etc.) and `narrate` them by name — only ones that actually appear in the returned array. Do not invent.
 
 ```say
 Every name in that list is a capability Wingman MCP is exposing to whatever client connects. An IDE, a chat client, a custom agent — they all see the same surface. This is what "MCP-compatible" actually means in practice.
 ```
 
 ## Step 14 — Call a tool to prove the wire works
-Pick a clearly read-only tool from the list (something that lists or describes, not creates or deletes). Click it. The Inspector opens an arguments panel; for any required field, type a minimal valid value (an empty string or a sensible default). Then click the "Call Tool" or "Run" button (use visible-text matching).
+Emit step_marker, then the say block. Then `narrate` "picking a read-only tool to call — something safe that just lists or describes". Click a clearly read-only tool name. The Inspector opens an arguments panel.
 
-Wait for the response panel to populate. Read enough of the response to confirm it's real data — not an error, not a 401.
+`narrate` "filling in the minimum required args" and browser_type a minimal valid value (empty string or sensible default) into any required field. Then `narrate` "calling the tool now" and click the "Call Tool" / "Run" button (visible text).
+
+`narrate` "waiting for the response" and browser_wait for the response panel to populate. Once a response is visible, `narrate` whether it's real data or an error — describe what you see, do not invent.
 
 ```say
-And that's the round-trip — Inspector to Wingman MCP, authenticated, tool call dispatched, response back. From here, anything that speaks MCP can do exactly the same handshake against this URL. That's the unlock — one OAuth dance, one tool list, every MCP client wins.
+This is the round-trip we've been building toward — Inspector to Wingman MCP, authenticated, tool call about to fire, response coming back live. From here, anything that speaks MCP can do exactly the same handshake against this URL. That's the unlock — one OAuth dance, one tool list, every MCP client wins.
 ```
 
 ## Step 15 — Wrap up
