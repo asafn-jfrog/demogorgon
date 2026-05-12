@@ -63,30 +63,25 @@ The Administration panel is where everything that's not day-to-day artifact work
 ```
 
 ## Step 4 — Drill into Access Tokens
-Emit step_marker. The Access Tokens entry lives inside the User Management hover menu — its data-cy is `sideFrameHoverMenuItemAccessTokens` (note the **HoverMenu** prefix). The element is positioned by a hover popup, so cursor-tween clicks miss its hit box.
+Emit step_marker. The Access Tokens entry lives inside the User Management hover menu — its data-cy is `sideFrameHoverMenuItemAccessTokens` (note the **HoverMenu** prefix). The audience should **see** the side menu open before we click — so we deliberately visually-hover the User Management icon first, wait for the popup to render, then JS-click the entry (the popup's hit box is positioned, so cursor-tween clicks on the entry itself miss).
 
-Before clicking, `narrate` "drilling into the User Management hover menu to find Access Tokens". Then click it programmatically via browser_eval:
+**Stage 1 — visible cursor hover on User Management.** `narrate` "moving to the User Management icon to open its side menu". Call `browser_click` on the icon selector `[data-cy*="UserManagement" i]`. The click itself is a no-op for opening the menu (the menu is hover-driven), but the cursor-tween puts the cursor visually on the icon, which is what the audience needs to see.
+
+**Stage 2 — force the menu open + click Access Tokens.** `narrate` "the side menu is opening, drilling into Access Tokens". Then `browser_eval` the combined hover-and-click — the inline 400ms wait gives the menu's CSS transition time to play out so the audience sees it slide in:
 
 ```
-(function(){
-  var el = document.querySelector('[data-cy="sideFrameHoverMenuItemAccessTokens"]');
-  if (!el) return 'not-found';
-  el.click();
+(async function(){
+  var um = document.querySelector('[data-cy*="UserManagement" i]');
+  if (um) um.dispatchEvent(new MouseEvent('mouseenter', {bubbles:true, cancelable:true}));
+  await new Promise(r => setTimeout(r, 400));
+  var at = document.querySelector('[data-cy="sideFrameHoverMenuItemAccessTokens"]');
+  if (!at) return 'not-found';
+  at.click();
   return 'clicked';
 })()
 ```
 
-If the result is `not-found`, the hover menu hasn't mounted yet. **Narrate the recovery** ("the menu didn't pop up — let me hover the User Management icon to reveal it"), then dispatch a mouseenter on the User Management icon and retry:
-
-```
-(function(){
-  var um = document.querySelector('[data-cy*="UserManagement" i]');
-  if (um) um.dispatchEvent(new MouseEvent('mouseenter', {bubbles:true}));
-  return um ? um.getAttribute('data-cy') : 'no-user-mgmt';
-})()
-```
-
-Then re-run the first eval. As a last-resort discovery aid (also narrate before probing — "let me see what hover-menu entries are actually mounted"):
+If the result is `not-found`, the hover menu hasn't mounted at all. **Narrate the recovery** ("the menu didn't pop up — let me probe what's actually there"), then as a discovery aid:
 
 ```
 Array.from(document.querySelectorAll('[data-cy*="HoverMenu" i]')).map(e => e.getAttribute('data-cy'))

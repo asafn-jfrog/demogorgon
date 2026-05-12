@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import type { TtsEngine, TtsResult } from './engine';
 
 export interface SayTtsEngineOptions {
-  /** macOS `say` voice name (e.g. "Daniel", "Samantha"). Default "Daniel". */
+  /** macOS `say` voice name (e.g. "Alex", "Daniel", "Samantha"). Default "Alex". */
   voice?: string;
   /**
    * Speech rate as a multiplier vs the default WPM baseline. The baseline is
@@ -40,7 +40,7 @@ export class SayTtsEngine implements TtsEngine {
   private readonly spawnFn: typeof spawn;
 
   constructor(opts: SayTtsEngineOptions = {}) {
-    this.voice = opts.voice ?? 'Daniel';
+    this.voice = opts.voice ?? 'Alex';
     this.speed = opts.speed ?? 1.0;
     this.binPath = opts.binPath ?? '/usr/bin/say';
     this.spawnFn = opts.spawnFn ?? spawn;
