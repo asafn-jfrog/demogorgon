@@ -24,6 +24,7 @@ import { sleep } from './performer/pacing';
 import type { ToolContext } from './mcp/context';
 import { createTtsService, nextUtteranceId, type TtsService } from './tts';
 import { ScreenService } from './surfaces/screen';
+import { expectScreenTool } from './mcp/tools/expect-screen';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -232,6 +233,7 @@ function buildToolContext(): ToolContext {
 function registerAllTools() {
   const ctx = buildToolContext();
   for (const t of narrateTools(ctx)) registry.register(t);
+  registry.register(expectScreenTool(ctx));
   registry.register(pauseTool(ctx));
   registry.register(surfaceTool(ctx));
   registry.register(chatPostTool(ctx));
