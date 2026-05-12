@@ -32,6 +32,12 @@ export interface ExpectSpec {
   url_includes?: string;
   terminal_pattern?: string;
   timeout_ms?: number;
+  /**
+   * Tool-layer policy for what to do when the expectation times out.
+   * Consumed only by the `expect_screen` tool handler — `ScreenService.expect()`
+   * ignores this field. Lives on `ExpectSpec` so the runbook parser can pass
+   * the whole `expect` block through to the tool without splitting it.
+   */
   on_timeout?: 'narrate_recovery' | 'skip_say' | 'fail_step';
 }
 
@@ -40,15 +46,21 @@ export type RunbookBlock =
   | { kind: 'say'; stepIndex: number; text: string; boundToExpect: boolean }
   | { kind: 'expect'; stepIndex: number; spec: ExpectSpec };
 
+export interface InteractiveElement {
+  role: 'button' | 'link' | 'input' | 'select';
+  label: string;
+  /**
+   * Preferred order when populated: data-cy attribute → id → empty string.
+   * Empty string means no stable selector was available for this element.
+   */
+  selector: string;
+}
+
 export interface ScreenSnapshotBrowser {
   url: string;
   title: string;
   visible_text: string;
-  interactive: Array<{
-    role: 'button' | 'link' | 'input' | 'select';
-    label: string;
-    selector: string;
-  }>;
+  interactive: InteractiveElement[];
 }
 
 export interface ScreenSnapshotTerminal {
@@ -61,6 +73,7 @@ export interface ScreenSnapshotTerminal {
 
 export interface ScreenSnapshot {
   surface: Surface;
+  /** Unix timestamp in milliseconds (`Date.now()`) when the snapshot was taken. */
   at: number;
   browser?: ScreenSnapshotBrowser;
   terminal?: ScreenSnapshotTerminal;
