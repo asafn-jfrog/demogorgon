@@ -96,6 +96,13 @@ export class BrowserController {
     }
   }
 
+  async clearStorage(): Promise<void> {
+    if (!this.view) return;
+    await this.view.webContents.session.clearStorageData({
+      storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'],
+    });
+  }
+
   /**
    * Navigate to `url`. Resolves on did-finish-load. Rejects on did-fail-load
    * for the main frame (e.g. ERR_CONNECTION_REFUSED, ERR_NAME_NOT_RESOLVED),

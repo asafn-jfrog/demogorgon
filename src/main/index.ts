@@ -65,7 +65,7 @@ function createControllerWindow() {
 
 function createViewportWindow() {
   viewportWin = new BrowserWindow({
-    width: 1280, height: 720, title: 'agent_humanoide — Viewport', backgroundColor: '#0a0a0a',
+    width: 1280, height: 720, title: '', backgroundColor: '#0a0a0a',
     webPreferences: {
       preload: resolve(__dirname, '../preload/viewport.mjs'),
       contextIsolation: true, sandbox: false,
@@ -263,6 +263,11 @@ async function startDemo(requestedId: string | undefined): Promise<void> {
 
     switchSurface(parsed.frontmatter.surface);
     if (parsed.frontmatter.surface === 'browser' && parsed.frontmatter.start_url) {
+      try {
+        await browser.clearStorage();
+      } catch (clearErr) {
+        log('main', 'browser.clearStorage failed', { err: String(clearErr) });
+      }
       try {
         await browser.goto(parsed.frontmatter.start_url);
       } catch (navErr) {
