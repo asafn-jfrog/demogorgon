@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join } from 'node:path';
-import { CHANNELS, TerminalInputSchema } from '../shared/ipc-contracts';
+import { CHANNELS, TerminalInputSchema, TerminalResizeSchema } from '../shared/ipc-contracts';
 import { TerminalController } from './surfaces/terminal';
 import { BrowserController } from './surfaces/browser';
 import { DemoStateMachine } from './performer/state';
@@ -56,7 +56,7 @@ function createControllerWindow() {
     },
   });
   controllerWin.on('closed', () => { controllerWin = null; });
-  if (!app.isPackaged) controllerWin.webContents.openDevTools({ mode: 'detach' });
+  if (!app.isPackaged && process.env['HUMANOIDE_DEVTOOLS'] === '1') controllerWin.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(controllerWin, 'controller');
 }
 
@@ -69,7 +69,7 @@ function createViewportWindow() {
     },
   });
   viewportWin.on('closed', () => { viewportWin = null; });
-  if (!app.isPackaged) viewportWin.webContents.openDevTools({ mode: 'detach' });
+  if (!app.isPackaged && process.env['HUMANOIDE_DEVTOOLS'] === '1') viewportWin.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(viewportWin, 'viewport');
 }
 
@@ -103,7 +103,7 @@ function createNarrationWindow(): BrowserWindow {
     },
   });
   win.on('closed', () => { if (narrationWin === win) narrationWin = null; });
-  if (!app.isPackaged) win.webContents.openDevTools({ mode: 'detach' });
+  if (!app.isPackaged && process.env['HUMANOIDE_DEVTOOLS'] === '1') win.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(win, 'narration');
   // No warmup call here: WorkerTtsEngine spawns lazily on first synthesize()
   // and warmup() would audibly speak silence-or-greeting at app startup.
@@ -350,6 +350,11 @@ app.whenReady().then(async () => {
   ipcMain.on(CHANNELS.TerminalInput, (_e, payload: unknown) => {
     const parsed = TerminalInputSchema.safeParse(payload);
     if (parsed.success) terminal.write(parsed.data.chunk);
+  });
+
+  ipcMain.on(CHANNELS.TerminalResize, (_e, payload: unknown) => {
+    const parsed = TerminalResizeSchema.safeParse(payload);
+    if (parsed.success) terminal.resize(parsed.data.cols, parsed.data.rows);
   });
 
   ipcMain.handle(CHANNELS.ListRunbooks, async () => listRunbooks(runbooksDir));
