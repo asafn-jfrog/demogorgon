@@ -13,47 +13,37 @@ duration: "~3 min"
 ---
 
 > **Director's notes for this runbook**
-> - **Verify the precondition of each step against the real page state BEFORE executing the script.** Sessions persist across demo runs — cookies and localStorage may already satisfy early steps (already logged in, already approved OAuth consent, already on the target page). If a step's goal is already true, skip the action AND skip its `say` block, and instead `narrate` the actual state in free-form.
-> - Emit each `say` block at the START of its step (after `step_marker`, BEFORE the action tool calls) — **but only when the step's action is actually going to execute**. Say blocks describe the action; if the action is skipped, the say block would lie to the audience.
-> - Every action longer than ~2s gets a live `narrate` describing what is on screen right now. Never narrate ahead of the screen — describe the current state.
-> - On any failure, retry, or DOM probe — `narrate` the recovery in plain English BEFORE retrying. The audience must hear every move.
+> - **Bound say blocks (those immediately following an `expect` block) fire ONLY via `expect_screen`.** Pass the expect spec AND the say text in one call. The caption + TTS land atomically the instant the screen reaches the expected state — no manual `step_marker → say → action` sequencing needed for those steps. Un-bound say blocks (no preceding expect) still fire via `narrate_verbatim` immediately after `step_marker`.
+> - **`on_timeout: skip_say` handles the "already past this state" case.** Sessions persist across runs — cookies and localStorage may have advanced the demo. When an expect carries `on_timeout: skip_say` and the screen is already past its target, `expect_screen` returns `{ok:false, skipped:true}` and fires NO caption. In that branch, `narrate` the actual state in free-form and skip the step's typing/click actions.
+> - **Every viewport-affecting tool return now includes a `screen` field** (URL, visible text, interactive elements, terminal tail). Every free-form `narrate` call you make must describe what's in that snapshot — not what you planned to do, not what's coming next. If your most recent tool result has no `screen` field (e.g. you just called `narrate` or `chat_post`), issue a small no-op `browser_eval '{"js":"1"}'` to refresh the snapshot before narrating.
+> - **On any failure, retry, or DOM probe — `narrate` the recovery in plain English BEFORE retrying.** The audience must hear every move.
 > - Do not call any "pause" tool. The performer's typing pace handles human-readable timing. Bridge waits with narration, not silence.
 
 ## Step 1 — Land on the JFrog login screen
-Emit step_marker. **Precondition check first** — before emitting any say block, probe the page state with browser_eval to determine which world we are in:
-
-```
-(function(){
-  var u = document.querySelector('input[name="username"]');
-  var adminBtn = document.querySelector('button[data-cy="toggleMenuButton-administration"]');
-  return {atLogin: !!u, authed: !!adminBtn, url: location.pathname};
-})()
-```
-
-- If the result shows `atLogin: true` (we're on the login form): emit the say block below, then silently run the wizard-suppression eval. Step 2 will proceed normally.
-- If the result shows `authed: true` (a prior session is still active): **do NOT emit the say block here, do NOT emit the say block in Step 2**. Instead, `narrate` the actual state: "Looks like we're still signed in from an earlier session — I'll re-frame the demo. We've already got the admin context; jumping straight to the access-token UI to mint the credential we need for Wingman." Then run the wizard-suppression eval and proceed directly to Step 3.
-- If neither (some unexpected state): `narrate` the discrepancy and chat_post for guidance, then attempt browser_goto back to the start_url.
-
-Wizard-suppression eval (run in both authed and login states — it's harmless and pre-arms the post-login flow):
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound — fires at step start). Then silently run the wizard-suppression eval (it's harmless and pre-arms the post-login flow):
 
 ```
 localStorage.setItem('blockWizard', '["artifactory","mc","xray"]'); 'ok'
 ```
+
+If `browser_eval` shows we're in some unexpected state (neither at login form nor authenticated), `chat_post` for guidance and attempt `browser_goto` back to the start_url.
 
 ```say
 Here's a freshly deployed JFrog Platform. I'm going to walk through what a brand-new operator does on day one — sign in as the admin, mint an admin access token, and then hand that token to the Wingman MCP self-hosted onboarding endpoint over curl. The whole flow takes about a minute.
 ```
 
 ## Step 2 — Sign in as admin (skip-if-already-authenticated)
-**Skip this entire step (no step_marker, no say block, no actions)** if Step 1's precondition probe returned `authed: true`. Step 1's free-form `narrate` already covered the transition.
+Emit step_marker. Then call `expect_screen` with the spec + bound say below (single tool call). The tool resolves one of two ways:
 
-If we reached this step, emit step_marker, then the expect block + bound say block below, then before typing each field call `narrate` with a short live description ("typing the admin username", "and the password"). Use browser_type on `input[name='username']` with `{{username}}`, then `input[name='password']` with `{{password}}`. Submit via browser_eval:
+- **Login form visible (the form's username input is present):** the bound caption fires automatically. Then before typing each field, `narrate` a one-liner grounded in the snapshot ("typing the admin username now"). `browser_type` on `input[name='username']` with `{{username}}`, then `input[name='password']` with `{{password}}`. Submit via `browser_eval`:
 
-```
-document.querySelector("form").requestSubmit()
-```
+  ```
+  document.querySelector("form").requestSubmit()
+  ```
 
-The login button in this build has no stable selector — go straight to form submit, do not attempt browser_click on it. After submit, `narrate` "waiting for the authenticated home view" and then browser_wait for `button[data-cy='toggleMenuButton-administration']`.
+  The login button in this build has no stable selector — go straight to form submit, do not attempt `browser_click` on it. After submit, `narrate` "waiting for the authenticated home view" and `browser_wait` for `button[data-cy='toggleMenuButton-administration']`.
+
+- **`expect_screen` returns `{ok:false, skipped:true}` (login form not present — we're already authenticated):** no caption fires. Free-form `narrate`: "we're already signed in from an earlier session — jumping straight to the Administration view." Then proceed directly to Step 3 (skip the typing and submit).
 
 ```expect
 selector: 'input[name="username"]'
@@ -66,14 +56,14 @@ I'm typing the admin username and password the same way a real operator would. N
 ```
 
 ## Step 3 — Open the Administration area
-Emit step_marker, then the say block. Then click `button[data-cy='toggleMenuButton-administration']`. The left side-frame appears with category icons; the sub-entries inside it are revealed by a hover menu, not statically mounted.
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then click `button[data-cy='toggleMenuButton-administration']`. The left side-frame appears with category icons; the sub-entries inside it are revealed by a hover menu, not statically mounted.
 
 ```say
 The Administration panel is where everything that's not day-to-day artifact work lives — users, permissions, repositories, and — what we want — access tokens.
 ```
 
 ## Step 4 — Drill into Access Tokens
-Emit step_marker, then the say block. The Access Tokens entry lives inside the User Management hover menu — its data-cy is `sideFrameHoverMenuItemAccessTokens` (note the **HoverMenu** prefix). The element is positioned by a hover popup, so cursor-tween clicks miss its hit box.
+Emit step_marker. The Access Tokens entry lives inside the User Management hover menu — its data-cy is `sideFrameHoverMenuItemAccessTokens` (note the **HoverMenu** prefix). The element is positioned by a hover popup, so cursor-tween clicks miss its hit box.
 
 Before clicking, `narrate` "drilling into the User Management hover menu to find Access Tokens". Then click it programmatically via browser_eval:
 
@@ -102,7 +92,7 @@ Then re-run the first eval. As a last-resort discovery aid (also narrate before 
 Array.from(document.querySelectorAll('[data-cy*="HoverMenu" i]')).map(e => e.getAttribute('data-cy'))
 ```
 
-After clicking succeeds, `narrate` "the Access Tokens page is loading" and browser_wait for `button[data-cy='generateAdminTokenBtn']`.
+After clicking succeeds, `narrate` "the Access Tokens page is loading" and call `expect_screen` with the spec + bound say below — the caption fires automatically when the Generate admin token button is visible.
 
 ```expect
 selector: 'button[data-cy="generateAdminTokenBtn"]'
@@ -114,11 +104,11 @@ Access tokens are JFrog's first-class way to talk to the platform programmatical
 ```
 
 ## Step 5 — Generate an admin token
-Emit step_marker, then the say block. Then `narrate` "clicking the Generate admin token button" and click `button[data-cy='generateAdminTokenBtn']`. A modal "Generate token" appears.
+Emit step_marker. Then `narrate` "clicking the Generate admin token button" and click `button[data-cy='generateAdminTokenBtn']`. A modal "Generate token" appears.
 
 `narrate` "confirming generation in the modal" and click the primary confirm button `div[aria-label="Generate token"] button.el-button--primary`.
 
-`narrate` "waiting for the token to render in the dialog" and browser_wait for `p[data-cy="scopedToken"]`.
+`narrate` "waiting for the token to render in the dialog" and call `expect_screen` with the spec + bound say below — the caption fires when the token paragraph renders.
 
 ```expect
 selector: 'p[data-cy="scopedToken"]'
@@ -130,7 +120,7 @@ JFrog generates the token right here in the browser — it never round-trips thr
 ```
 
 ## Step 6 — Capture the token
-Emit step_marker, then the say block. Then `narrate` "pulling the token value out of the DOM now" and use browser_eval:
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then `narrate` "pulling the token value out of the DOM now" and use browser_eval:
 
 ```
 document.querySelector('p[data-cy="scopedToken"]')?.innerText?.trim()
@@ -143,14 +133,14 @@ The token is rendered in the dialog right in front of us. I'm going to grab it s
 ```
 
 ## Step 7 — Switch to the terminal surface
-Emit step_marker, then the say block (the say block IS the audience's narration for the surface switch — no extra narrate needed here). Then call switch_surface with `{"surface":"terminal"}`.
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound — the say IS the audience's narration for the surface switch, no extra narrate needed here). Then call switch_surface with `{"surface":"terminal"}`.
 
 ```say
 Now I'm switching off the GUI and over to a terminal. From the audience's perspective the same operator is doing the same job — but instead of clicking through screens, we're going to make one single HTTPS call.
 ```
 
 ## Step 8 — Register the platform integration via curl
-Emit step_marker, then the say block. Then `narrate` "pasting the registration call — the token sits in the Authorization header, the body just tells Wingman this platform's URL".
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then `narrate` "pasting the registration call — the token sits in the Authorization header, the body just tells Wingman this platform's URL".
 
 Use **`terminal_send_keys`** with both `keys` and `wait_for_pattern` in a single call. This pastes the command instantly AND blocks on the sentinel atomically — no race window between paste and wait. Two separate calls (send_keys then terminal_run) will miss the sentinel if the curl completes during the gap.
 
@@ -208,14 +198,14 @@ The MCP Inspector is now reachable on port 6274 — Anthropic's official MCP deb
 ```
 
 ## Step 10 — Open the Inspector in the embedded browser
-Emit step_marker, then the say block. Then `narrate` "switching back to the browser surface and loading the Inspector UI on port 6274". Then switch_surface to `{"surface":"browser"}` and browser_goto `{{inspector_url}}`. browser_wait for visible text "MCP Inspector" or a "Connect" button.
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then `narrate` "switching back to the browser surface and loading the Inspector UI on port 6274". Then switch_surface to `{"surface":"browser"}` and browser_goto `{{inspector_url}}`. browser_wait for visible text "MCP Inspector" or a "Connect" button.
 
 ```say
 The audience is now looking at the Inspector itself. Empty state — no server connected yet. From its perspective, it has no idea Wingman MCP exists. I'm going to point it at our newly-registered self-hosted instance and watch the OAuth handshake play out.
 ```
 
 ## Step 11 — Point the Inspector at Wingman MCP
-Emit step_marker, then the say block. The Inspector UI has a transport selector, a URL field, and a Connect button.
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound). The Inspector UI has a transport selector, a URL field, and a Connect button.
 
 `narrate` "checking the transport selector" and ensure transport is **"Streamable HTTP"**. If a dropdown shows a different value, click it and pick that option. If selectors aren't obvious, browser_eval to find an element with text matching `Streamable HTTP`.
 
@@ -234,28 +224,26 @@ Three things — pick the transport, paste the server URL, hit Connect. That URL
 ```
 
 ## Step 12 — Walk through the OAuth handshake
-Emit step_marker, then the say block. Then `narrate` "Wingman just responded with OAuth metadata — the Inspector is redirecting us to JFrog's consent page".
+Emit step_marker. Then `narrate` "Wingman just responded with OAuth metadata — the Inspector is redirecting us to JFrog's consent page".
 
-**Precondition check** — the OAuth flow has three possible landing states. Probe with browser_eval **after the redirect settles**:
+**Precondition check** — the OAuth flow has two possible landing states (the already-connected case is handled automatically by `expect_screen` with `text: 'Tools'`). Probe with browser_eval **after the redirect settles**:
 
 ```
 (function(){
   return {
     url: location.href,
     hasLogin: !!document.querySelector('input[name="username"]'),
-    hasApprove: !!document.querySelector('button[data-cy*="approve" i], button[data-cy*="authorize" i]') || /approve|authorize/i.test(document.body.innerText),
-    alreadyConnected: /Tools|Connected/i.test(document.body.innerText)
+    hasApprove: !!document.querySelector('button[data-cy*="approve" i], button[data-cy*="authorize" i]') || /approve|authorize/i.test(document.body.innerText)
   };
 })()
 ```
 
 Branch based on the result, narrating which path you're taking BEFORE acting:
 
-- **alreadyConnected: true** — the Inspector already had a cached OAuth token from a prior run. `narrate` "the Inspector already had a fresh OAuth token cached from a previous session — we're connected directly with no consent screen this time". Skip the rest of this step's actions and proceed to Step 13.
 - **hasLogin: true** — JFrog wants us to sign in. `narrate` "JFrog is asking us to sign in again for the OAuth flow — typing the credentials". browser_type the username / password and submit via form.requestSubmit(). After login, the consent page should appear; fall through to the `hasApprove` branch.
 - **hasApprove: true** — consent page. `narrate` "JFrog is showing the consent screen — clicking approve to grant the Inspector access". Click the approve button.
 
-After the appropriate action, `narrate` "OAuth callback redirecting back to the Inspector — exchanging the code for a token", then browser_wait for a connected-state indicator (tools list or visible text "Tools" / "Connected").
+After the appropriate branch action, `narrate` "OAuth callback redirecting back to the Inspector — exchanging the code for a token", then call `expect_screen` with the spec + bound say below — the caption fires when the tools list appears.
 
 ```expect
 text: 'Tools'
@@ -267,7 +255,7 @@ This is the moment the demo exists for. Wingman MCP just told the Inspector "you
 ```
 
 ## Step 13 — Browse the tool list
-Emit step_marker, then the say block. Then `narrate` "the Inspector is now showing the list of tools Wingman exposes — let me read what's actually there". Use browser_eval to read visible tool names:
+Emit step_marker. The expect spec + bound say below fire when the Inspector's tool list renders. AFTER the caption lands, `narrate` "the Inspector is now showing the list of tools Wingman exposes — let me read what's actually there" and use `browser_eval` to read visible tool names:
 
 ```
 Array.from(document.querySelectorAll('[data-testid*="tool" i], button')).map(e => e.innerText).filter(Boolean).slice(0, 20)
@@ -285,7 +273,7 @@ Every name in that list is a capability Wingman MCP is exposing to whatever clie
 ```
 
 ## Step 14 — Call a tool to prove the wire works
-Emit step_marker, then the say block. Then `narrate` "picking a read-only tool to call — something safe that just lists or describes". Click a clearly read-only tool name. The Inspector opens an arguments panel.
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then `narrate` "picking a read-only tool to call — something safe that just lists or describes". Click a clearly read-only tool name. The Inspector opens an arguments panel.
 
 `narrate` "filling in the minimum required args" and browser_type a minimal valid value (empty string or sensible default) into any required field. Then `narrate` "calling the tool now" and click the "Call Tool" / "Run" button (visible text).
 
