@@ -10,7 +10,8 @@ export function surfaceTool(ctx: ToolContext): ToolDefinition {
     handler: async ({ surface }) => {
       ctx.switchSurface(surface);
       ctx.sendToController(ctx.CHANNELS['SystemEvent']!, { text: `switch_surface(${surface})`, level: 'tool' });
-      return { ok: true };
+      const screen = await ctx.screen.snapshot();
+      return { ok: true, screen };
     },
   };
 }

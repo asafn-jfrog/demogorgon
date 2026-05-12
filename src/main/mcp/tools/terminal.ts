@@ -17,9 +17,6 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
         timeout_ms: z.number().int().min(100).max(120000).default(20000),
       }),
       handler: async ({ command, wait_for_pattern, timeout_ms }) => {
-        // Attach the output sink BEFORE typing so output that arrives
-        // during typing latency (or from a fast background command that
-        // completes before the typer finishes) is never missed.
         const buf: string[] = [];
         let lastChunkAt = Date.now();
         const off = ctx.terminal.addSink(chunk => {
@@ -27,9 +24,6 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
           lastChunkAt = Date.now();
         });
         try {
-          // Wait for the pty to look idle (no new output for IDLE_QUIET_MS)
-          // before typing. Avoids typing into the stdin of a still-running
-          // prior command. Capped so we never block indefinitely.
           const idleDeadline = Date.now() + IDLE_MAX_WAIT_MS;
           while (Date.now() < idleDeadline) {
             if (Date.now() - lastChunkAt >= IDLE_QUIET_MS) break;
@@ -37,7 +31,10 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
           }
 
           const result = await ctx.performer.terminalType(command, true);
-          if (result.aborted) return { ok: false, aborted: true };
+          if (result.aborted) {
+            const screen = await ctx.screen.snapshot();
+            return { ok: false, aborted: true, screen };
+          }
 
           if (wait_for_pattern) {
             const pattern = new RegExp(wait_for_pattern);
@@ -52,7 +49,8 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
           }
 
           ctx.sendToController(ctx.CHANNELS['SystemEvent']!, { text: `terminal_run(${command})`, level: 'tool' });
-          return { ok: true };
+          const screen = await ctx.screen.snapshot();
+          return { ok: true, screen };
         } finally {
           off();
         }
@@ -64,7 +62,8 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
       inputSchema: z.object({ text: z.string(), with_enter: z.boolean().default(false) }),
       handler: async ({ text, with_enter }) => {
         const r = await ctx.performer.terminalType(text, with_enter);
-        return { ok: !r.aborted, aborted: r.aborted };
+        const screen = await ctx.screen.snapshot();
+        return { ok: !r.aborted, aborted: r.aborted, screen };
       },
     },
     {
@@ -78,11 +77,9 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
       handler: async ({ keys, wait_for_pattern, timeout_ms }) => {
         if (!wait_for_pattern) {
           ctx.terminal.write(keys);
-          return { ok: true };
+          const screen = await ctx.screen.snapshot();
+          return { ok: true, screen };
         }
-        // Attach the sink BEFORE writing so we capture output from the
-        // very first byte the pty emits — including fast commands whose
-        // output would otherwise complete before we could observe it.
         const buf: string[] = [];
         const off = ctx.terminal.addSink(chunk => buf.push(chunk));
         try {
@@ -96,7 +93,8 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
             }
             await ctx.sleep(POLL_MS);
           }
-          return { ok: true };
+          const screen = await ctx.screen.snapshot();
+          return { ok: true, screen };
         } finally {
           off();
         }

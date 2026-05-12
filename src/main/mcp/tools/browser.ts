@@ -18,7 +18,8 @@ export function browserTools(ctx: ToolContext): ToolDefinition[] {
         await ctx.browser.goto(url);
         await ctx.browser.injectCursorOverlay();
         ctx.sendToController(ctx.CHANNELS['SystemEvent']!, { text: `browser_goto(${url})`, level: 'tool' });
-        return { ok: true };
+        const screen = await ctx.screen.snapshot();
+        return { ok: true, screen };
       },
     },
     {
@@ -34,7 +35,8 @@ export function browserTools(ctx: ToolContext): ToolDefinition[] {
           text: `browser_click(${'selector' in input ? input.selector : input.text})`,
           level: 'tool',
         });
-        return { ok: !result.aborted, aborted: result.aborted };
+        const screen = await ctx.screen.snapshot();
+        return { ok: !result.aborted, aborted: result.aborted, screen };
       },
     },
     {
@@ -47,7 +49,8 @@ export function browserTools(ctx: ToolContext): ToolDefinition[] {
           text: `browser_type(${selector}, …${text.length} chars)`,
           level: 'tool',
         });
-        return { ok: !r.aborted, aborted: r.aborted };
+        const screen = await ctx.screen.snapshot();
+        return { ok: !r.aborted, aborted: r.aborted, screen };
       },
     },
     {
@@ -64,7 +67,8 @@ export function browserTools(ctx: ToolContext): ToolDefinition[] {
         if (selector) cond.selector = selector;
         if (text) cond.text = text;
         await ctx.browser.waitFor(cond, timeout_ms);
-        return { ok: true };
+        const screen = await ctx.screen.snapshot();
+        return { ok: true, screen };
       },
     },
     {
@@ -73,7 +77,8 @@ export function browserTools(ctx: ToolContext): ToolDefinition[] {
       inputSchema: z.object({}),
       handler: async () => {
         const buf = await ctx.browser.screenshot();
-        return { ok: true, png_base64: buf.toString('base64') };
+        const screen = await ctx.screen.snapshot();
+        return { ok: true, png_base64: buf.toString('base64'), screen };
       },
     },
     {
@@ -84,7 +89,8 @@ export function browserTools(ctx: ToolContext): ToolDefinition[] {
         const wc = ctx.browser.getWebContents();
         if (!wc) throw new Error('Browser surface not attached');
         const value: unknown = await wc.executeJavaScript(js, true);
-        return { ok: true, value };
+        const screen = await ctx.screen.snapshot();
+        return { ok: true, value, screen };
       },
     },
   ];
