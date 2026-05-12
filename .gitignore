@@ -1,5 +1,6 @@
 .superpowers/
 .demo-session/
+.worktrees/
 node_modules/
 dist/
 out/
