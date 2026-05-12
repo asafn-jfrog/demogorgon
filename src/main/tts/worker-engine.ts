@@ -125,6 +125,8 @@ export class WorkerTtsEngine implements TtsEngine {
         const stderr = this.stderrBuf.trim();
         this.worker = null;
         this.workerReady = null;
+        this.readline?.close();
+        this.readline = null;
         if (this.inflight) {
           const slot = this.inflight;
           this.inflight = null;
@@ -221,6 +223,8 @@ export class WorkerTtsEngine implements TtsEngine {
       });
     });
 
+    this.readline?.close();
+    this.readline = null;
     this.worker = null;
     this.workerReady = null;
   }
