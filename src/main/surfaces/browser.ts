@@ -191,30 +191,73 @@ export class BrowserController {
     if (!this.view) throw new Error('Browser surface not attached');
     const js = `
       (function() {
-        if (window.__humanoideCursor && document.documentElement.contains(window.__humanoideCursor)) return;
-        const el = document.createElement('div');
-        el.id = '__humanoide_cursor';
-        Object.assign(el.style, {
-          position: 'fixed', width: '44px', height: '44px', pointerEvents: 'none',
-          zIndex: '2147483647', transform: 'translate(-22px, -22px)',
-          left: '0px', top: '0px',
-        });
-        el.innerHTML = ''
-          + '<div style="position:absolute;inset:0;border-radius:50%;'
-          +   'background:radial-gradient(circle, rgba(91,141,239,1) 0%, rgba(91,141,239,0.35) 55%, transparent 70%);"></div>'
-          + '<div style="position:absolute;inset:0;border-radius:50%;'
-          +   'border:2px solid rgba(91,141,239,0.8);'
-          +   'animation: __humanoide_pulse 1.4s ease-out infinite;"></div>'
-          + '<style>@keyframes __humanoide_pulse {'
-          +   '0% { transform: scale(0.6); opacity: 0.9; }'
-          +   '100% { transform: scale(1.6); opacity: 0; }'
-          + '}</style>';
-        document.documentElement.appendChild(el);
-        window.__humanoideCursor = el;
-        window.__humanoideCursorMove = (x, y) => { el.style.left = x + 'px'; el.style.top = y + 'px'; };
+        if (!window.__humanoideCursor || !document.documentElement.contains(window.__humanoideCursor)) {
+          const el = document.createElement('div');
+          el.id = '__humanoide_cursor';
+          Object.assign(el.style, {
+            position: 'fixed', width: '44px', height: '44px', pointerEvents: 'none',
+            zIndex: '2147483647', transform: 'translate(-22px, -22px)',
+            left: '0px', top: '0px',
+          });
+          el.innerHTML = ''
+            + '<div style="position:absolute;inset:0;border-radius:50%;'
+            +   'background:radial-gradient(circle, rgba(91,141,239,1) 0%, rgba(91,141,239,0.35) 55%, transparent 70%);"></div>'
+            + '<div style="position:absolute;inset:0;border-radius:50%;'
+            +   'border:2px solid rgba(91,141,239,0.8);'
+            +   'animation: __humanoide_pulse 1.4s ease-out infinite;"></div>'
+            + '<style>@keyframes __humanoide_pulse {'
+            +   '0% { transform: scale(0.6); opacity: 0.9; }'
+            +   '100% { transform: scale(1.6); opacity: 0; }'
+            + '}</style>';
+          document.documentElement.appendChild(el);
+          window.__humanoideCursor = el;
+          window.__humanoideCursorMove = (x, y) => { el.style.left = x + 'px'; el.style.top = y + 'px'; };
+        }
+        if (!window.__humanoideSnapshot) {
+          window.__humanoideSnapshot = function() {
+            const seen = document.querySelectorAll(
+              'button, a[href], input, select, [role="button"], [role="link"]'
+            );
+            const interactive = [];
+            for (let i = 0; i < seen.length && interactive.length < 20; i++) {
+              const el = seen[i];
+              const r = el.getBoundingClientRect();
+              if (r.width === 0 || r.height === 0 || r.top >= innerHeight || r.bottom <= 0) continue;
+              const tag = el.tagName;
+              const role = tag === 'A' ? 'link'
+                         : tag === 'INPUT' ? 'input'
+                         : tag === 'SELECT' ? 'select'
+                         : 'button';
+              const labelRaw = el.getAttribute('aria-label') || el.innerText || el.value || '';
+              const cy = el.getAttribute('data-cy');
+              const selector = cy ? '[data-cy="' + cy + '"]' : (el.id ? '#' + el.id : '');
+              interactive.push({ role: role, label: String(labelRaw).trim().slice(0, 60), selector: selector });
+            }
+            return {
+              url: location.href,
+              title: document.title,
+              visible_text: (document.body && document.body.innerText || '').slice(0, 800),
+              interactive: interactive,
+            };
+          };
+        }
       })();
     `;
     await this.view.webContents.executeJavaScript(js, true);
+  }
+
+  async captureBrowserSnapshot(): Promise<import('../../shared/types').ScreenSnapshotBrowser | null> {
+    if (!this.view) return null;
+    try {
+      const json = await this.view.webContents.executeJavaScript(
+        'JSON.stringify(window.__humanoideSnapshot ? window.__humanoideSnapshot() : null)',
+        true,
+      );
+      if (typeof json !== 'string' || json === 'null') return null;
+      return JSON.parse(json) as import('../../shared/types').ScreenSnapshotBrowser;
+    } catch {
+      return null;
+    }
   }
 
   async moveCursorTo(x: number, y: number): Promise<void> {
