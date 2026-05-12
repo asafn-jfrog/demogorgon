@@ -227,4 +227,55 @@ describe('WorkerTtsEngine', () => {
 
     expect(spawnFn).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects the in-flight synth with stderr when the worker exits unexpectedly', async () => {
+    const child = makeFakeChild();
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: makeSpawnFn(child) as any,
+    });
+    const p = engine.synthesize('hi');
+    setImmediate(() => {
+      child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    });
+    await new Promise(r => setTimeout(r, 5));
+    child.stderr.write('sherpa segfault\n');
+    child.emit('exit', null, 'SIGSEGV');
+    await expect(p).rejects.toThrow(/worker exited unexpectedly:.*sherpa segfault/);
+  });
+
+  it('respawns lazily on the next synthesize() after an unexpected exit', async () => {
+    const firstChild = makeFakeChild();
+    const secondChild = makeFakeChild();
+    const spawnFn = vi.fn()
+      .mockReturnValueOnce(firstChild)
+      .mockReturnValueOnce(secondChild);
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: spawnFn as any,
+    });
+
+    const p1 = engine.synthesize('one');
+    setImmediate(() => {
+      firstChild.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    });
+    await new Promise(r => setTimeout(r, 5));
+    firstChild.emit('exit', null, 'SIGSEGV');
+    await expect(p1).rejects.toThrow(/worker exited unexpectedly/);
+
+    expect(spawnFn).toHaveBeenCalledTimes(1);
+
+    const p2 = engine.synthesize('two');
+    expect(spawnFn).toHaveBeenCalledTimes(2);
+    setImmediate(() => {
+      secondChild.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    });
+    await new Promise(r => setTimeout(r, 5));
+    secondChild.stdout.write('{"kind":"done","id":2,"ok":true}\n');
+    await p2;
+  });
 });
