@@ -8,7 +8,7 @@ const ExpectScreenInputSchema = z.object({
   text: z.string().optional(),
   url_includes: z.string().optional(),
   terminal_pattern: z.string().optional(),
-  timeout_ms: z.number().int().positive().max(60000).default(8000),
+  timeout_ms: z.number().int().positive().max(120000).default(8000),
   say: z.string().min(1),
   on_timeout: z.enum(['narrate_recovery', 'skip_say', 'fail_step']).default('narrate_recovery'),
 }).refine(

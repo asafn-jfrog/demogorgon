@@ -29,7 +29,12 @@ export interface CreateTtsServiceOptions {
 }
 
 function pickEngine(opts: CreateTtsServiceOptions): TtsEngine {
-  const choice = (process.env['HUMANOIDE_TTS_ENGINE'] ?? 'worker').toLowerCase();
+  // Default to macOS `say` when available — Daniel (Enhanced) sounds
+  // dramatically better than the bundled Piper/sherpa voice and starts
+  // speaking with near-zero latency. Fall back to the sherpa worker engine
+  // on non-macOS platforms (CI/Linux dev) where `/usr/bin/say` does not exist.
+  const defaultChoice = process.platform === 'darwin' ? 'say' : 'worker';
+  const choice = (process.env['HUMANOIDE_TTS_ENGINE'] ?? defaultChoice).toLowerCase();
   if (choice === 'say') {
     const voice = process.env['HUMANOIDE_TTS_VOICE_SAY'] ?? 'Daniel (Enhanced)';
     log('tts', `engine=say voice="${voice}" speed=${opts.speed ?? 1.0}`);

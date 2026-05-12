@@ -260,13 +260,6 @@ async function startDemo(requestedId: string | undefined): Promise<void> {
     const parsed = parseRunbook(raw);
     const session = await writeSession(process.cwd(), parsed);
 
-    // Kickoff narration: speak the runbook title immediately so the audience
-    // hears voice from second zero (and so the sherpa cold start happens
-    // during the rest of the demo setup, not in awkward silence).
-    const kickoffText = `Starting ${parsed.frontmatter.title}`;
-    sendToNarration(CHANNELS.NarrationCaption, { text: kickoffText, verbatim: false });
-    ttsService.speak(nextUtteranceId(), kickoffText);
-
     switchSurface(parsed.frontmatter.surface);
     if (parsed.frontmatter.surface === 'browser' && parsed.frontmatter.start_url) {
       try {

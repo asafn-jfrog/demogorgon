@@ -20,7 +20,7 @@ duration: "~3 min"
 > - Do not call any "pause" tool. The performer's typing pace handles human-readable timing. Bridge waits with narration, not silence.
 
 ## Step 1 — Land on the JFrog login screen
-Emit step_marker, then `narrate_verbatim` the say block below (un-bound — fires at step start). Then silently run the wizard-suppression eval (it's harmless and pre-arms the post-login flow):
+Emit step_marker. **As the very next tool call**, `narrate_verbatim` the say block below — this must fire BEFORE `browser_goto`, because `browser_goto` blocks until `did-finish-load` (often 2–10s) and any narration issued after it would land long after the audience first sees the page. The intended timing is: the audience hears the intro **while** the page is loading. Then `browser_goto {{start_url}}` (explicit navigation, do not rely on the engine's auto-load), and finally silently run the wizard-suppression eval (harmless, pre-arms the post-login flow):
 
 ```
 localStorage.setItem('blockWizard', '["artifactory","mc","xray"]'); 'ok'
@@ -63,31 +63,17 @@ The Administration panel is where everything that's not day-to-day artifact work
 ```
 
 ## Step 4 — Drill into Access Tokens
-Emit step_marker. The Access Tokens entry lives inside the User Management hover menu — its data-cy is `sideFrameHoverMenuItemAccessTokens` (note the **HoverMenu** prefix). The audience should **see** the side menu open before we click — so we deliberately visually-hover the User Management icon first, wait for the popup to render, then JS-click the entry (the popup's hit box is positioned, so cursor-tween clicks on the entry itself miss).
+Emit step_marker. **Stage 1 — open User Management.** `narrate` "moving to the User Management icon to open the sub-menu" and `browser_click` `[data-cy*="UserManagement" i]`. The side frame expands statically in this build (the entries are mounted, not hover-revealed).
 
-**Stage 1 — visible cursor hover on User Management.** `narrate` "moving to the User Management icon to open its side menu". Call `browser_click` on the icon selector `[data-cy*="UserManagement" i]`. The click itself is a no-op for opening the menu (the menu is hover-driven), but the cursor-tween puts the cursor visually on the icon, which is what the audience needs to see.
+**Stage 2 — click Access Tokens.** `narrate` "drilling into Access Tokens" and `browser_click` `[data-cy="sideFrameItemAccessTokens"]`.
 
-**Stage 2 — force the menu open + click Access Tokens.** `narrate` "the side menu is opening, drilling into Access Tokens". Then `browser_eval` the combined hover-and-click — the inline 400ms wait gives the menu's CSS transition time to play out so the audience sees it slide in:
-
-```
-(async function(){
-  var um = document.querySelector('[data-cy*="UserManagement" i]');
-  if (um) um.dispatchEvent(new MouseEvent('mouseenter', {bubbles:true, cancelable:true}));
-  await new Promise(r => setTimeout(r, 400));
-  var at = document.querySelector('[data-cy="sideFrameHoverMenuItemAccessTokens"]');
-  if (!at) return 'not-found';
-  at.click();
-  return 'clicked';
-})()
-```
-
-If the result is `not-found`, the hover menu hasn't mounted at all. **Narrate the recovery** ("the menu didn't pop up — let me probe what's actually there"), then as a discovery aid:
+If the Access Tokens entry doesn't exist (entry-name drift across versions), the discovery aid is:
 
 ```
-Array.from(document.querySelectorAll('[data-cy*="HoverMenu" i]')).map(e => e.getAttribute('data-cy'))
+Array.from(document.querySelectorAll('[data-cy*="AccessTokens" i], [data-cy*="accessTokens" i]')).map(e => e.getAttribute('data-cy'))
 ```
 
-After clicking succeeds, `narrate` "the Access Tokens page is loading" and call `expect_screen` with the spec + bound say below — the caption fires automatically when the Generate admin token button is visible.
+`narrate` "the Access Tokens page is loading" and call `expect_screen` with the spec + bound say below — the caption fires automatically when the Generate admin token button is visible.
 
 ```expect
 selector: 'button[data-cy="generateAdminTokenBtn"]'
@@ -103,16 +89,7 @@ Emit step_marker. Then `narrate` "clicking the Generate admin token button" and 
 
 `narrate` "confirming generation in the modal" and click the primary confirm button `div[aria-label="Generate token"] button.el-button--primary`.
 
-`narrate` "waiting for the token to render in the dialog" and call `expect_screen` with the spec + bound say below — the caption fires when the token paragraph renders.
-
-```expect
-selector: 'p[data-cy="scopedToken"]'
-timeout_ms: 10000
-```
-
-```say
-JFrog generates the token right here in the browser — it never round-trips through email or a separate provisioning UI. This is the one and only time we'll see the full value, so I'm going to grab it out of the DOM in the next step before it disappears.
-```
+Silently wait for the token paragraph to render: `browser_wait` `{"selector":"p[data-cy=\"scopedToken\"]","timeout_ms":10000}`. **Do not** narrate here — the next step's say block introduces the token capture, and any caption fired at this point would step on Step 6's narration.
 
 ## Step 6 — Capture the token
 Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then `narrate` "pulling the token value out of the DOM now" and use browser_eval:
@@ -128,14 +105,14 @@ The token is rendered in the dialog right in front of us. I'm going to grab it s
 ```
 
 ## Step 7 — Switch to the terminal surface
-Emit step_marker, then `narrate_verbatim` the say block below (un-bound — the say IS the audience's narration for the surface switch, no extra narrate needed here). Then call switch_surface with `{"surface":"terminal"}`.
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound — the say IS the audience's narration for the surface switch, no extra narrate needed here). Then call switch_surface with `{"surface":"terminal"}` **as the immediate next tool call** — no other tool calls or pauses between the narrate_verbatim and switch_surface, and Step 8's step_marker must follow switch_surface directly.
 
 ```say
-Now I'm switching off the GUI and over to a terminal. From the audience's perspective the same operator is doing the same job — but instead of clicking through screens, we're going to make one single HTTPS call.
+Now I'm switching off the GUI and over to a terminal.
 ```
 
 ## Step 8 — Register the platform integration via curl
-Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then `narrate` "pasting the registration call — the token sits in the Authorization header, the body just tells Wingman this platform's URL".
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound). **Immediately after the say returns, issue `terminal_send_keys` — no intermediate `narrate` beat. The paste must visibly land on screen while the say block is still playing, not after it finishes.** The previous "pasting the registration call…" narrate is deleted on purpose: it added a TTS beat between the say and the paste that the audience experienced as a dead gap.
 
 Use **`terminal_send_keys`** with both `keys` and `wait_for_pattern` in a single call. This pastes the command instantly AND blocks on the sentinel atomically — no race window between paste and wait. Two separate calls (send_keys then terminal_run) will miss the sentinel if the curl completes during the gap.
 
@@ -149,9 +126,9 @@ PLATFORM_URL="{{platform_url}}"; ADMIN_TOKEN="<TOKEN>"; curl -s -o /tmp/wingman-
 
 Pass `wait_for_pattern: "CURL_DONE"` and `timeout_ms: 15000` in the same `terminal_send_keys` call. No `-f` flag on curl — we want the HTTP code printed even on 4xx/5xx, and `CURL_DONE` runs unconditionally via `;` so the sentinel always fires. `unset ADMIN_TOKEN` scrubs the token from the shell environment after the call so a stray `env` in a later step can't leak it.
 
-`narrate` "waiting for the response" right after issuing the send_keys (the tool blocks until CURL_DONE or timeout — the narration runs over that wait).
+**Do NOT issue a "waiting for the response" narrate after the send_keys.** The send_keys call blocks until `CURL_DONE`, and any intermediate narrate creates a dead gap between the curl returning and the result narration. The audience watches the terminal output while the say block is still playing — that's the bridge.
 
-When the call returns, the line just above `CURL_DONE` in the terminal shows `HTTP:NNN`. `narrate` the result based on what you see on screen: a 2xx is success ("Wingman accepted the registration"), a 409 means it was already registered earlier ("looks like this platform was already registered — that's fine, we have the linkage"), anything else is an error to chat_post AND narrate to the audience in parallel.
+**Immediately after** `terminal_send_keys` returns, `narrate` the result based on what you see on screen: a 2xx is success ("Wingman accepted the registration"), a 409 means it was already registered earlier ("looks like this platform was already registered — that's fine, we have the linkage"), anything else is an error to chat_post AND narrate to the audience in parallel. The result narrate must be the very next tool call — no `step_marker`, no separate "let me check the output" narrate in between.
 
 ```say
 Here's the registration handshake — one POST to the Wingman MCP admin endpoint, authenticated with the admin token we just minted, telling Wingman the URL of this self-hosted platform. Once this lands, the MCP server knows how to reach back into this JFrog instance whenever an agent asks it to.
@@ -162,10 +139,10 @@ Emit step_marker. Before the launch commands run, `narrate` a one-sentence intro
 
 Two-stage launch. **Every** `terminal_run` in this step must pass an explicit `wait_for_pattern` arg — the default prompt-wait gets confused by long-running and background commands.
 
-**Stage 1: launch detached.** Run the inspector inside a subshell so the parent pty returns to its prompt immediately. The `< /dev/null` is essential to prevent the npx child from inheriting the pty's stdin (which would wedge the terminal). Use `terminal_run` with `wait_for_pattern: "INSPECTOR_LAUNCHED"`:
+**Stage 1: launch detached.** Run the inspector inside a subshell so the parent pty returns to its prompt immediately. The `< /dev/null` is essential to prevent the npx child from inheriting the pty's stdin (which would wedge the terminal). **`HOST=0.0.0.0` is required** — Chromium's renderer (the browser surface) refuses to reach the Inspector when it binds only to `localhost`/`::1`; binding all interfaces lets `127.0.0.1` work end-to-end. Use `terminal_run` with `wait_for_pattern: "INSPECTOR_LAUNCHED"`:
 
 ```
-(MCP_AUTO_OPEN_ENABLED=false DANGEROUSLY_OMIT_AUTH=true npx -y @modelcontextprotocol/inspector > /tmp/mcp-inspector.log 2>&1 < /dev/null &) ; echo INSPECTOR_LAUNCHED
+(HOST=0.0.0.0 MCP_AUTO_OPEN_ENABLED=false DANGEROUSLY_OMIT_AUTH=true npx -y @modelcontextprotocol/inspector > /tmp/mcp-inspector.log 2>&1 < /dev/null &) ; echo INSPECTOR_LAUNCHED
 ```
 
 **Stage 2: poll for readiness.** `narrate` "polling for the Inspector's port to come up — could take up to a minute on first run". Then `terminal_run` with `wait_for_pattern: "INSPECTOR_READY"` and `timeout_ms: 90000`:

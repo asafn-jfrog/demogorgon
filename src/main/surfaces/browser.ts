@@ -97,25 +97,51 @@ export class BrowserController {
   }
 
   /**
-   * Navigate to `url`. Resolves on did-finish-load. Rejects on did-fail-load OR
-   * if no terminal load event fires within `timeoutMs` (default 15s) — Electron's
-   * `loadURL` will otherwise hang indefinitely if the remote silently holds the
-   * connection (e.g. CNN's anti-bot path on a flagged client).
+   * Navigate to `url`. Resolves on did-finish-load. Rejects on did-fail-load
+   * for the main frame (e.g. ERR_CONNECTION_REFUSED, ERR_NAME_NOT_RESOLVED),
+   * OR if no terminal load event fires within `timeoutMs` (default 15s) —
+   * Electron's `loadURL` will otherwise hang indefinitely if the remote
+   * silently holds the connection (e.g. CNN's anti-bot path).
+   *
+   * Note: `loadURL` itself resolves successfully when Chromium navigates to
+   * its internal `chrome-error://chromewebdata/` error page on a connection
+   * failure — we cannot rely on it alone to surface network errors. The
+   * did-fail-load listener catches those cases.
    */
   async goto(url: string, timeoutMs = 15_000): Promise<void> {
     if (!this.view) throw new Error('Browser surface not attached');
     const view = this.view;
     let timer: NodeJS.Timeout | undefined;
+    type DidFailLoadHandler = (
+      event: Electron.Event,
+      errorCode: number,
+      errorDescription: string,
+      validatedURL: string,
+      isMainFrame: boolean,
+    ) => void;
+    let failListener: DidFailLoadHandler | undefined;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         try { view.webContents.stop(); } catch { /* ignore */ }
         reject(new Error(`navigation to ${url} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
     });
+    const failPromise = new Promise<never>((_, reject) => {
+      failListener = (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+        // -3 (ERR_ABORTED) fires for legitimate same-page replacements and
+        // for subresource cancellations during teardown; ignore those.
+        if (!isMainFrame || errorCode === -3) return;
+        reject(new Error(`${errorDescription} (${errorCode}) loading '${validatedURL}'`));
+      };
+      view.webContents.on('did-fail-load', failListener);
+    });
     try {
-      await Promise.race([view.webContents.loadURL(url), timeoutPromise]);
+      await Promise.race([view.webContents.loadURL(url), timeoutPromise, failPromise]);
     } finally {
       if (timer) clearTimeout(timer);
+      if (failListener) {
+        try { view.webContents.off('did-fail-load', failListener); } catch { /* webContents may be destroyed */ }
+      }
     }
   }
 
