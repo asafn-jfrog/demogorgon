@@ -1,13 +1,15 @@
 ---
 id: example-jfrog-wingman-onboard
-title: Example — JFrog Wingman MCP self-hosted onboarding
+title: Example — JFrog Wingman MCP self-hosted onboarding + Inspector showcase
 surface: browser
 start_url: http://your-jfrog-platform-host.example.com/ui/login
 variables:
   platform_url: "http://your-jfrog-platform-host.example.com"
   username: "admin"
   password: "Password1"
-duration: "~90s"
+  inspector_url: "http://127.0.0.1:6274"
+  mcp_endpoint: "http://your-jfrog-platform-host.example.com/wingman/mcp"
+duration: "~3 min"
 ---
 
 ## Step 1 — Land on the JFrog login screen
@@ -106,5 +108,87 @@ Wait for the response. A 2xx with a JSON body means the self-hosted platform is 
 And that's the entire registration handshake. One POST to the Wingman MCP admin endpoint, authenticated with the admin token we minted in the UI, telling Wingman the URL of this self-hosted platform. From this point on, the MCP server knows how to reach back into this JFrog instance whenever an agent asks it to.
 ```
 
-## Step 9 — Wrap up
-Call end_demo with a one-sentence summary along the lines of: "We signed into JFrog as admin, minted an admin access token from the UI, and used it to register this self-hosted platform with the Wingman MCP server in a single curl call."
+## Step 9 — Launch the MCP Inspector
+Call step_marker. The platform is registered, but registration alone is invisible — let's prove an MCP client can actually reach it.
+
+Still on the terminal surface, use terminal_run to start Anthropic's official inspector in the background:
+
+```
+MCP_AUTO_OPEN_ENABLED=false DANGEROUSLY_OMIT_AUTH=true \
+  npx -y @modelcontextprotocol/inspector > /tmp/mcp-inspector.log 2>&1 &
+```
+
+Then wait for the inspector's HTTP port to open before continuing:
+
+```
+until curl -sf {{inspector_url}} > /dev/null; do sleep 1; done && echo inspector-ready
+```
+
+`MCP_AUTO_OPEN_ENABLED=false` keeps the inspector from spawning a system browser (we want our embedded one). `DANGEROUSLY_OMIT_AUTH=true` skips the inspector's own proxy auth token — fine because this is a local-only demo.
+
+```say
+The MCP Inspector is Anthropic's official MCP debugger — one npx command, no install. I'm starting it in the background. In a few seconds we'll have a local UI on port 6274 that knows how to speak MCP to any compliant server.
+```
+
+## Step 10 — Open the Inspector in the embedded browser
+switch_surface back to `{"surface":"browser"}`. Then browser_goto `{{inspector_url}}`. Wait for the inspector's UI to render — look for the visible text "MCP Inspector" or a "Connect" button.
+
+```say
+The audience is now looking at the Inspector itself. Empty state — no server connected yet. From its perspective, it has no idea Wingman MCP exists. I'm going to point it at our newly-registered self-hosted instance and watch the OAuth handshake play out.
+```
+
+## Step 11 — Point the Inspector at Wingman MCP
+The Inspector UI presents a transport selector, a URL field, and a Connect button. Specifically:
+
+1. Set transport to **"Streamable HTTP"** (it may be the default; if so, leave it). If a dropdown is present, click it and pick that option. The selector may be `select` or a custom combobox — use browser_eval to find an element with text matching `Streamable HTTP` if needed.
+2. Locate the URL input and use browser_type to fill it with `{{mcp_endpoint}}`. The input typically has placeholder text "URL" or "Server URL"; if a selector isn't obvious, run:
+
+```
+Array.from(document.querySelectorAll('input')).map(e => ({name: e.name, ph: e.placeholder}))
+```
+
+and pick the one whose placeholder mentions URL or server.
+
+3. Click the "Connect" button (visible text "Connect").
+
+```say
+Three things — pick the transport, paste the server URL, hit Connect. That URL is exactly what we registered with the admin endpoint a minute ago. The Inspector knows nothing else about this server, no credentials, no shared secret.
+```
+
+## Step 12 — Walk through the OAuth handshake
+Wingman MCP will refuse the unauthenticated connection and respond with OAuth metadata pointing at JFrog as the identity provider. The Inspector then drives the OAuth dance: it navigates the embedded browser to JFrog's `/ui/authorization` (or similar) consent page.
+
+Because we are already signed in as `admin` from Steps 1–2, JFrog should display a consent / approve screen rather than another login prompt. Click the approve / authorize button. If the page instead shows a login form, type `{{username}}` / `{{password}}` again and submit, then approve.
+
+After approval, the browser is redirected back to the Inspector's callback URL with an authorization code. The Inspector exchanges that code for a bearer token and re-issues the MCP initialize handshake.
+
+Use browser_wait for a selector that indicates a connected state — typically the appearance of a tool list, or visible text like "Tools" or "Connected".
+
+```say
+This is the moment the demo exists for. Wingman MCP just told the Inspector "you need to authenticate first, and here's where to go". The Inspector opened JFrog's OAuth consent page. We approve, JFrog hands back a token, and now the Inspector is holding a credential that's scoped to *us as a user*, not the admin token we used for registration. That's the whole OAuth-protected MCP story in about five seconds.
+```
+
+## Step 13 — Browse the tool list
+Once connected, the Inspector renders the list of tools the server exposes. Pause on the tools panel so the audience can read a few names. Use browser_eval to read the visible tool names:
+
+```
+Array.from(document.querySelectorAll('[data-testid*="tool" i], button')).map(e => e.innerText).filter(Boolean).slice(0, 20)
+```
+
+Pick out two or three names with semantic meaning (anything obviously about repositories, artifacts, security, packages, or the like) and call them out by name in narration. Do not invent — only mention what the page actually shows.
+
+```say
+Every name in that list is a capability Wingman MCP is exposing to whatever client connects. An IDE, a chat client, a custom agent — they all see the same surface. This is what "MCP-compatible" actually means in practice.
+```
+
+## Step 14 — Call a tool to prove the wire works
+Pick a clearly read-only tool from the list (something that lists or describes, not creates or deletes). Click it. The Inspector opens an arguments panel; for any required field, type a minimal valid value (an empty string or a sensible default). Then click the "Call Tool" or "Run" button (use visible-text matching).
+
+Wait for the response panel to populate. Read enough of the response to confirm it's real data — not an error, not a 401.
+
+```say
+And that's the round-trip — Inspector to Wingman MCP, authenticated, tool call dispatched, response back. From here, anything that speaks MCP can do exactly the same handshake against this URL. That's the unlock — one OAuth dance, one tool list, every MCP client wins.
+```
+
+## Step 15 — Wrap up
+Call end_demo with a one-sentence summary along the lines of: "We onboarded a fresh JFrog instance to Wingman MCP, then watched a real MCP client authenticate over OAuth and invoke a tool against it — end to end, in about three minutes."
