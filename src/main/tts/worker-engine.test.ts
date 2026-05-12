@@ -196,4 +196,35 @@ describe('WorkerTtsEngine', () => {
     await expect(engine.synthesize('hi', ac.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(spawnFn).not.toHaveBeenCalled();
   });
+
+  it('shares the ensureWorker promise across concurrent first calls — only one spawn', async () => {
+    const child = makeFakeChild();
+    const spawnFn = makeSpawnFn(child);
+    const engine = new WorkerTtsEngine({
+      voiceDir: VOICE_DIR,
+      scriptPath: SCRIPT_PATH,
+      nodeBin: '/usr/bin/node',
+      spawnFn: spawnFn as any,
+    });
+
+    const p1 = engine.synthesize('one');
+    const p2 = engine.synthesize('two');
+    expect(spawnFn).toHaveBeenCalledTimes(1);
+
+    setImmediate(() => {
+      child.stdout.write('{"kind":"ready","sampleRate":22050}\n');
+    });
+    await new Promise(r => setTimeout(r, 5));
+    child.stdout.write('{"kind":"done","id":1,"ok":true}\n');
+    await p1;
+    // Let the synth-chain advance: synthesize() wraps runSingleSynth behind
+    // a few .then/.catch hops, so the second runSingleSynth (which sets
+    // inflight = {id:2}) doesn't fire on the same microtask that resumed
+    // from `await p1`. Settle the queue before delivering done id:2.
+    await new Promise(r => setTimeout(r, 5));
+    child.stdout.write('{"kind":"done","id":2,"ok":true}\n');
+    await p2;
+
+    expect(spawnFn).toHaveBeenCalledTimes(1);
+  });
 });
