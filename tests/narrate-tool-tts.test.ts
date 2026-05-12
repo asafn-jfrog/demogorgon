@@ -12,6 +12,7 @@ function makeCtx(overrides: Partial<ToolContext> = {}): ToolContext {
     stateMachine: {} as any,
     browser: {} as any,
     terminal: {} as any,
+    screen: { snapshot: vi.fn(), expect: vi.fn() } as any,
     sendToController,
     sendToViewport: vi.fn(),
     sendToNarration,

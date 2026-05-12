@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ToolRegistry } from '../src/main/mcp/registry';
 import { narrateTools } from '../src/main/mcp/tools/narrate';
 import { chatPostTool } from '../src/main/mcp/tools/chat-post';
@@ -15,6 +15,7 @@ function makeCtx() {
     stateMachine: {} as any,
     browser: {} as any,
     terminal: {} as any,
+    screen: { snapshot: vi.fn(), expect: vi.fn() } as any,
     sendToController: (ch, p) => { controllerEvents.push([ch, p]); },
     sendToViewport: (ch, p) => { viewportEvents.push([ch, p]); },
     sendToNarration: (ch, p) => { narrationEvents.push([ch, p]); },

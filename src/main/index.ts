@@ -23,6 +23,7 @@ import { startHttpToolServer, type HttpToolServer } from './agent/http-tool-serv
 import { sleep } from './performer/pacing';
 import type { ToolContext } from './mcp/context';
 import { createTtsService, nextUtteranceId, type TtsService } from './tts';
+import { ScreenService } from './surfaces/screen';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -136,6 +137,11 @@ function resolveScriptPath(): string {
 const terminal = new TerminalController();
 const browser = new BrowserController();
 const stateMachine = new DemoStateMachine();
+const screenService = new ScreenService({
+  captureBrowserSnapshot: () => browser.captureBrowserSnapshot(),
+  captureTerminalSnapshot: () => terminal.captureTerminalSnapshot(),
+  getCurrentSurface: () => currentSurface,
+});
 // Placeholder TTS service (disabled). Task 13 reassigns this with the real
 // instance BEFORE registerAllTools() runs, so the tool context captures the
 // real reference.
@@ -214,7 +220,7 @@ function summarizeToolInput(input: unknown): string {
 
 function buildToolContext(): ToolContext {
   return {
-    performer, stateMachine, browser, terminal,
+    performer, stateMachine, browser, terminal, screen: screenService,
     sendToController, sendToViewport, sendToNarration,
     switchSurface,
     CHANNELS, sleep,
