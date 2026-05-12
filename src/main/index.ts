@@ -248,6 +248,7 @@ function registerAllTools() {
 async function startDemo(requestedId: string | undefined): Promise<void> {
   const startResult = stateMachine.dispatch({ type: 'start' });
   if (startResult === 'ignored') return;
+  performer.resume();
   try {
     const list = await listRunbooks(runbooksDir);
     if (list.length === 0) {
