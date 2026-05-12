@@ -5,17 +5,27 @@ import type { ToolDefinition } from '../registry';
 const IDLE_QUIET_MS = 200;
 const IDLE_MAX_WAIT_MS = 5000;
 const POLL_MS = 60;
-// After the typed keystrokes are flushed, the pty echoes them back asynchronously.
-// We snapshot the buffer offset for `wait_for_pattern` *after* this settle period
-// so the matcher never fires on the echo of its own typed sentinel (e.g.
-// `echo CURL_DONE` shouldn't match the literal text the user typed — only the
-// shell's actual output should match).
-const ECHO_SETTLE_MS = 120;
 
+/**
+ * Resolves when `pattern` matches the buffer slice starting at `effectiveOffset`.
+ *
+ * `effectiveOffset` is (offset captured BEFORE the write) + (typed input
+ * length). Bytes at or beyond that position in the buffer are guaranteed to
+ * be command output, never echo of the typed sentinel. This is what prevents
+ * wait_for_pattern from firing at t≈0 on the typed echo when the typed
+ * command contains the sentinel literally (e.g. `echo CURL_DONE` should not
+ * match the literal "CURL_DONE" in the echoed input — only the shell's
+ * actual output of that echo). No slack is added: the pty may pad the echo
+ * with a CRLF response to Enter (~2 bytes), but those bytes appear AFTER
+ * the typed-input region and never contain the sentinel.
+ *
+ * Note: `buf.slice(N)` returns empty until N bytes have accumulated, so this
+ * naturally waits for the echo region to fill in before scanning anything.
+ */
 async function waitForPatternAfterOffset(
   ctx: ToolContext,
   buf: string[],
-  startOffset: number,
+  effectiveOffset: number,
   pattern: RegExp,
   timeoutMs: number,
   toolName: string,
@@ -26,8 +36,8 @@ async function waitForPatternAfterOffset(
     if (remaining <= 0) {
       throw new Error(`${toolName}: wait_for_pattern timed out`);
     }
-    const slice = buf.join('').slice(startOffset);
-    if (pattern.test(slice)) return;
+    const joined = buf.join('');
+    if (joined.length > effectiveOffset && pattern.test(joined.slice(effectiveOffset))) return;
     await ctx.sleep(Math.min(POLL_MS, remaining));
   }
 }
@@ -56,6 +66,7 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
             await ctx.sleep(POLL_MS);
           }
 
+          const preWriteOffset = buf.join('').length;
           const result = await ctx.performer.terminalType(command, true);
           if (result.aborted) {
             const screen = await ctx.screen.snapshot();
@@ -63,10 +74,10 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
           }
 
           if (wait_for_pattern) {
-            await ctx.sleep(ECHO_SETTLE_MS);
-            const startOffset = buf.join('').length;
+            // Skip the typed-echo region: typed bytes + Enter (1 char).
+            const effectiveOffset = preWriteOffset + command.length + 1;
             const pattern = new RegExp(wait_for_pattern);
-            await waitForPatternAfterOffset(ctx, buf, startOffset, pattern, timeout_ms, 'terminal_run');
+            await waitForPatternAfterOffset(ctx, buf, effectiveOffset, pattern, timeout_ms, 'terminal_run');
           }
 
           ctx.sendToController(ctx.CHANNELS['SystemEvent']!, { text: `terminal_run(${command})`, level: 'tool' });
@@ -104,11 +115,12 @@ export function terminalTools(ctx: ToolContext): ToolDefinition[] {
         const buf: string[] = [];
         const off = ctx.terminal.addSink(chunk => buf.push(chunk));
         try {
+          const preWriteOffset = buf.join('').length;
           ctx.terminal.write(keys);
-          await ctx.sleep(ECHO_SETTLE_MS);
-          const startOffset = buf.join('').length;
+          // Skip the typed-echo region: typed bytes (keys already includes any \r).
+          const effectiveOffset = preWriteOffset + keys.length;
           const pattern = new RegExp(wait_for_pattern);
-          await waitForPatternAfterOffset(ctx, buf, startOffset, pattern, timeout_ms, 'terminal_send_keys');
+          await waitForPatternAfterOffset(ctx, buf, effectiveOffset, pattern, timeout_ms, 'terminal_send_keys');
           const screen = await ctx.screen.snapshot();
           return { ok: true, screen };
         } finally {
