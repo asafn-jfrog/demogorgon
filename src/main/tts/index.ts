@@ -31,7 +31,7 @@ export interface CreateTtsServiceOptions {
 function pickEngine(opts: CreateTtsServiceOptions): TtsEngine {
   const choice = (process.env['HUMANOIDE_TTS_ENGINE'] ?? 'worker').toLowerCase();
   if (choice === 'say') {
-    const voice = process.env['HUMANOIDE_TTS_VOICE_SAY'] ?? 'Alex';
+    const voice = process.env['HUMANOIDE_TTS_VOICE_SAY'] ?? 'Daniel (Enhanced)';
     log('tts', `engine=say voice="${voice}" speed=${opts.speed ?? 1.0}`);
     return new SayTtsEngine({ voice, speed: opts.speed });
   }
