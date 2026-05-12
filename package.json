@@ -6,6 +6,8 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
+    "start-mcp-inspector": "node scripts/start-mcp-inspector.mjs",
+    "demo:mcp-client": "node scripts/start-mcp-inspector.mjs && HUMANOIDE_AUTOSTART=example-jfrog-mcp-client-oauth electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
