@@ -135,7 +135,7 @@ Now I'm switching off the GUI and over to a terminal. From the audience's perspe
 ```
 
 ## Step 8 — Register the platform integration via curl
-Emit step_marker, then `narrate_verbatim` the say block below (un-bound). **Do NOT** issue a pre-paste `narrate` like "pasting the registration call now" — constructing the `terminal_send_keys` args (with the long JWT) takes the model 20–30 seconds, so a pre-paste narrate would finish playing long before the paste actually lands on screen, leaving an audible gap and a desynced demo. Go straight from the bound say block into `terminal_send_keys`.
+Emit step_marker, then `narrate_verbatim` the say block below (un-bound), then `narrate` "pasting the registration call — the token sits in the Authorization header, the body just tells Wingman this platform's URL".
 
 Use **`terminal_send_keys`** with both `keys` and `wait_for_pattern` in a single call. This pastes the command instantly AND blocks on the sentinel atomically — no race window between paste and wait. Two separate calls (send_keys then terminal_run) will miss the sentinel if the curl completes during the gap.
 
@@ -149,7 +149,7 @@ PLATFORM_URL="{{platform_url}}"; ADMIN_TOKEN="<TOKEN>"; curl -s -o /tmp/wingman-
 
 Pass `wait_for_pattern: "CURL_DONE"` and `timeout_ms: 15000` in the same `terminal_send_keys` call. No `-f` flag on curl — we want the HTTP code printed even on 4xx/5xx, and `CURL_DONE` runs unconditionally via `;` so the sentinel always fires. `unset ADMIN_TOKEN` scrubs the token from the shell environment after the call so a stray `env` in a later step can't leak it.
 
-`narrate` "the request is on the wire — waiting for the response" right after issuing the send_keys (the tool blocks until CURL_DONE or timeout — the narration runs over that wait, in sync with the paste that just appeared on screen).
+`narrate` "waiting for the response" right after issuing the send_keys (the tool blocks until CURL_DONE or timeout — the narration runs over that wait).
 
 When the call returns, the line just above `CURL_DONE` in the terminal shows `HTTP:NNN`. `narrate` the result based on what you see on screen: a 2xx is success ("Wingman accepted the registration"), a 409 means it was already registered earlier ("looks like this platform was already registered — that's fine, we have the linkage"), anything else is an error to chat_post AND narrate to the audience in parallel.
 
