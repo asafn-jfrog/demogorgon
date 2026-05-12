@@ -105,9 +105,10 @@ function createNarrationWindow(): BrowserWindow {
   win.on('closed', () => { if (narrationWin === win) narrationWin = null; });
   if (!app.isPackaged) win.webContents.openDevTools({ mode: 'detach' });
   loadRenderer(win, 'narration');
-  // No warmup with the subprocess engine: warmup() would spawn a Node
-  // subprocess that audibly says "hi" at startup. Per-utterance cold start is
-  // accepted instead. (Long-lived worker is the next iteration if too laggy.)
+  // No warmup call here: WorkerTtsEngine spawns lazily on first synthesize()
+  // and warmup() would audibly speak silence-or-greeting at app startup.
+  // The kickoff narration in startDemo() pays the one-time sherpa cold start
+  // under demo-setup time instead.
   narrationWin = win;
   return win;
 }
