@@ -30,6 +30,7 @@ export interface TtsServiceOptions {
 
 export class TtsService {
   private disabled = false;
+  private disposed = false;
   // Sticks at true after the first successful synth. Used to distinguish
   // 'engine never worked' (auto-disable) from 'engine worked once but errored
   // on this utterance' (log + continue). Never reset; one-way flag.
@@ -145,6 +146,19 @@ export class TtsService {
       text: `TTS disabled: ${reason}`,
       level: 'tool',
     });
+  }
+
+  /**
+   * Tear down the service for app shutdown. Calls stop() then engine.dispose()
+   * if the engine implements it. Idempotent.
+   */
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.stop();
+    if (this.engine.dispose) {
+      await this.engine.dispose();
+    }
   }
 
   /**

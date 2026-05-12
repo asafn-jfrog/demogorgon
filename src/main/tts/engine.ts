@@ -10,4 +10,10 @@ export interface TtsEngine {
    * `err.name = 'AbortError'`.
    */
   synthesize(text: string, signal?: AbortSignal): Promise<TtsResult>;
+
+  /**
+   * Tear down any persistent resources (worker subprocesses, native handles).
+   * Optional — adapters with no persistent state may omit it. Must be idempotent.
+   */
+  dispose?(): Promise<void>;
 }

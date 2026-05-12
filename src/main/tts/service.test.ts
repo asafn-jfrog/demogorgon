@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { TtsService } from './service';
 import { FakeTtsEngine } from './fake-engine';
 
@@ -297,5 +297,47 @@ describe('TtsService — reset for second demo run', () => {
     await flush(20);
     const plays = sends.narration.filter(e => e.payload['kind'] === 'play');
     expect(plays).toHaveLength(0);
+  });
+});
+
+describe('TtsService — dispose', () => {
+  it('calls engine.dispose() when the engine implements it', async () => {
+    const dispose = vi.fn().mockResolvedValue(undefined);
+    const engine = new FakeTtsEngine({ delayMs: 0 });
+    (engine as unknown as { dispose: () => Promise<void> }).dispose = dispose;
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    await svc.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a no-op when the engine does not implement dispose', async () => {
+    const engine = new FakeTtsEngine({ delayMs: 0 });
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    await expect(svc.dispose()).resolves.toBeUndefined();
+  });
+
+  it('is idempotent — second call does not re-invoke engine.dispose', async () => {
+    const dispose = vi.fn().mockResolvedValue(undefined);
+    const engine = new FakeTtsEngine({ delayMs: 0 });
+    (engine as unknown as { dispose: () => Promise<void> }).dispose = dispose;
+    const sends = makeSends();
+    const svc = new TtsService({
+      engine,
+      sendToNarration: sends.sendToNarration,
+      sendToController: sends.sendToController,
+    });
+    await svc.dispose();
+    await svc.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });
