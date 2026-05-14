@@ -1,4 +1,4 @@
-# agent_humanoide
+# DEMOGORGON
 
 POC Mac app for live, LLM-driven screen-share demos. A presenter writes Markdown runbooks; the app spawns Claude Code or Cursor CLI with an embedded MCP server to drive an embedded terminal or browser surface with human-paced actions and on-screen narration.
 
