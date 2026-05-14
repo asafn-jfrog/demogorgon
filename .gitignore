@@ -1,6 +1,8 @@
 .superpowers/
 .demo-session/
 .worktrees/
+.claude/
+.idea/
 node_modules/
 dist/
 out/

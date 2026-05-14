@@ -19,10 +19,10 @@ This playbook captures what an MCP client actually does on the wire — the hand
 
 ## The endpoints, concretely
 
-Anchor URL for this deployment:
+Anchor URL for this deployment (replace with your own):
 
 ```
-http://your-jfrog-platform-host.example.com
+http://<your-jfrog-platform-host>
 ```
 
 | Purpose | Method + Path |

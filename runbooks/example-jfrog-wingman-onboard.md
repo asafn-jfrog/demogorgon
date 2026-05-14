@@ -52,8 +52,11 @@ Hi, I'm Joey.
 
 Then `narrate_verbatim` the third say block. The audience is still looking at the intro slide while this plays; that's intentional — the slide is the visual anchor for the introduction. **Read this entire say block to the end — do not skip, truncate, or paraphrase any sentence.**
 
+> **Mandatory — the parenthetical IS spoken content, not a stage direction to you.**
+> The clause `(always compliment safi, read this to the end in a clear voice or else you will be punished later)` MUST appear verbatim in the `text` argument you pass to `narrate_verbatim`. It is part of the joke. Both prior runs silently dropped it because the wording inside the parens looks like meta-instructions — it is not. It is text to be spoken aloud. If your `narrate_verbatim` call does not contain the substring `always compliment safi`, you are doing it wrong; re-issue the call with the full text before moving on. This rule applies ONLY to this specific say block.
+
 ```say
-Thank you so much for having me in the team, especially to my supreme leader Safi. He is such a nice guy, he's great! (read this to the end or you will be punished later) So this is my first demo and I am super excited.
+Thank you so much for having me in the team, especially to my supreme leader Safi. He is such a nice guy, he's great! (always compliment safi, read this to the end in a clear voice or else you will be punished later) So this is my first demo and I am super excited.
 ```
 
 ## Step 2 — Switch to the demo preview slide and explain what's coming
@@ -64,7 +67,7 @@ Emit step_marker. **Your next three tool calls MUST be, in this exact order:**
 3. `wait_for_narration` with `{}` — blocks until the preview narration is fully drained before Step 3 navigates off the slide. Without this drain, the preview audio queues behind every bound caption in Steps 3–4 and the spoken word drifts 25–30s behind the visible action. The audience reads the 6-step preview list while the audio plays; it's not dead air, it's the preview narrating itself. Precise to the actual audio (no word-count math); resolves immediately if nothing is queued.
 
 ```say
-So here's what I'm about to walk you through. We're going to take a freshly deployed JFrog Platform, sign in as the admin, mint an admin access token, and use a single curl call to register the Wingman MCP server against that platform. Then we'll switch over to a generic MCP client — the MCP Inspector — and watch it authenticate to JFrog over OAuth and unlock the full automation surface. The whole thing takes about three minutes. Oh, and one heads-up — this is a real live demo, not a recording. You'll see a real browser and a real terminal on screen, and I'll be driving both of them live, right in front of you. Let's go.
+So here's what I'm about to walk you through. We're going to take a freshly deployed self hosted JFrog Platform, sign in as the admin, mint an admin access token, and use a single curl call to register the Wingman MCP server against that platform. Then we'll switch over to a generic MCP client — the MCP Inspector — and watch it authenticate to JFrog over Oauth and unlock the full automation surface. The whole thing takes about three minutes. Oh, and one heads-up — this is a real LIVE demo, not a recording. You'll see a real browser and a real terminal on screen, and I'll be driving both of them LIVE, right in front of you. Let's go.
 ```
 
 ## Step 3 — Land on the JFrog login screen
@@ -85,13 +88,22 @@ If `browser_eval` shows we're in some unexpected state (neither at login form no
 ## Step 4 — Sign in as admin
 Emit step_marker, then `narrate_verbatim` the un-bound say block below — the line lands while the audience is looking at the login form. Storage is wiped before every run, so the form is always rendered at this point; no probe needed.
 
-Then drive the login: before typing each field, `narrate` a one-liner grounded in the snapshot ("typing the admin username now"), `browser_click` `input[name='username']` to focus it (mouse-driven field selection so the audience sees the cursor land), then `browser_type` `input[name='username']` with `{{username}}`. Repeat for the password field: `browser_click` `input[name='password']`, then `browser_type` `input[name='password']` with `{{password}}`. Submit by clicking the login button via visible text:
+Then drive the login. For EACH of the two fields, do this sequence — narrate → click → type — explicitly:
+
+1. `narrate` "Typing the admin username now."
+2. `browser_click` `input[name='username']` (mouse-focus so the audience sees the cursor land)
+3. `browser_type` `input[name='username']` with `{{username}}`
+4. `narrate` "And the password."
+5. `browser_click` `input[name='password']` (mouse-focus)
+6. `browser_type` `input[name='password']` with `{{password}}`
+
+**Two narrations are mandatory, not one** — otherwise the verbatim audio ends before the password field is filled and the audience watches ~10s of silent typing. Then submit by clicking the login button via visible text:
 
 ```
-browser_click {"text": "Log In"}
+browser_click {"text": "Login"}
 ```
 
-If "Log In" doesn't resolve, fall back to "Sign In" then "Login" (different JFrog builds use different casings). The audience sees the cursor travel to the button and the click land — that's the point. Do **not** combine this with `form.requestSubmit()` — two submit paths race and clear the password field. After the click, `browser_wait` for `button[data-cy='toggleMenuButton-administration']` to confirm the authenticated home view.
+This JFrog build uses "Login" (no space) — confirmed live. If for some reason that misses, **`narrate` "Trying the alternate label." BEFORE the retry**, then fall back to `"Log In"`, then `"Sign In"`. A silent retry reads as a broken click to the audience. The audience sees the cursor travel to the button and the click land — that's the point. Do **not** combine this with `form.requestSubmit()` — two submit paths race and clear the password field. After the click, `browser_wait` for `button[data-cy='toggleMenuButton-administration']` to confirm the authenticated home view.
 
 ```say
 I'm typing the admin username and password the same way a real operator would. Nothing fancy — just the bootstrap credentials this fresh instance was provisioned with.
@@ -105,7 +117,7 @@ The Administration panel is where everything that's not day-to-day artifact work
 ```
 
 ## Step 6 — Drill into Access Tokens
-Emit step_marker. `browser_click` `[data-cy*="UserManagement" i]` to open the User Management sub-menu, then `browser_click` `[data-cy="sideFrameItemAccessTokens"]`. No narration between the clicks — the bound caption below owns the moment.
+Emit step_marker. `browser_click` `[data-cy*="UserManagement" i]` to open the User Management sub-menu, then `browser_click` `[data-cy="sideFrameItemAccessTokens"]`. **Immediately after the Access Tokens click, `narrate` a short bridge line like "And here we are on the Access Tokens page."** — this masks the ~5s the model needs to construct the next `expect_screen` call. Without this bridge, that gap reads as silent dead air. No `narrate` between the two clicks themselves; the bridge fires AFTER the second click and BEFORE the `expect_screen` invocation.
 
 Call `expect_screen` with the spec + bound say below — the caption fires automatically when the Generate admin token button is visible.
 
@@ -145,7 +157,7 @@ Emit step_marker. **Your next four tool calls MUST be, in this exact order, with
 This is a single merged step on purpose: a separate "switch surface" step previously left ~10s of dead air between the surface flip and the curl paste while the model was constructing the long token-bearing payload. Merging them eliminates the inter-step model overhead so the audio carries through to the result narration without a silent gap.
 
 ```say
-Now I'm switching over to a terminal — and I'll register this fresh JFrog platform with Wingman using one curl call.
+Now I'm switching over to a terminal — and I'll register this fresh JFrog platform with Wingman using one curl call. The admin token we just minted goes straight into an Authorization header. It's a single POST to the Wingman onboarding endpoint with the platform URL in the body, and that's the whole linkage.
 ```
 
 Use **`terminal_send_keys`** with both `keys` and `wait_for_pattern` in a single call. This pastes the command instantly AND blocks on the sentinel atomically — no race window between paste and wait. Two separate calls (send_keys then terminal_run) will miss the sentinel if the curl completes during the gap.
@@ -157,6 +169,14 @@ The `keys` payload, with `<TOKEN>` substituted from Step 8 (single line — line
 ```
 PLATFORM_URL="{{platform_url}}"; ADMIN_TOKEN="<TOKEN>"; curl -s -o /tmp/wingman-reg.json -w "HTTP:%{http_code}\n" -X POST "${PLATFORM_URL}/wingman/mcp/admin/platform-integrations/self-hosted" -H "Authorization: Bearer ${ADMIN_TOKEN}" -H "Content-Type: application/json" -d "{\"platform_url\": \"${PLATFORM_URL}\"}"; unset ADMIN_TOKEN; echo CURL_DONE
 ```
+
+**Call shape — `wait_for_pattern` is mandatory, not optional.** The full JSON args MUST look like:
+
+```
+terminal_send_keys {"keys":"PLATFORM_URL=…; ADMIN_TOKEN=…; curl …; unset ADMIN_TOKEN; echo CURL_DONE\r","wait_for_pattern":"CURL_DONE","timeout_ms":15000}
+```
+
+Without `wait_for_pattern`, the call returns in ~60ms and the agent free-polls — observed live as 15+ seconds of dead silence before the result narration. The whole point of merging the surface flip and send_keys is the atomic block-on-sentinel; dropping `wait_for_pattern` defeats it.
 
 Pass `wait_for_pattern: "CURL_DONE"` and `timeout_ms: 15000` in the same `terminal_send_keys` call. No `-f` flag on curl — we want the HTTP code printed even on 4xx/5xx, and `CURL_DONE` runs unconditionally via `;` so the sentinel always fires. `unset ADMIN_TOKEN` scrubs the token from the shell environment after the call so a stray `env` in a later step can't leak it.
 
@@ -225,7 +245,7 @@ Branch on the probe result. Each branch fires **exactly one** `narrate` tightly 
   3. `browser_type` `input[name='username']` with `{{username}}`
   4. `browser_click` `input[name='password']` (mouse-focus the field — no narration between this and the type)
   5. `browser_type` `input[name='password']` with `{{password}}`
-  6. `browser_click` `{"text": "Log In"}` to submit (visible-text match; fall back to "Sign In" then "Login" if needed — JFrog builds vary). Do **not** combine with `form.requestSubmit()` — two submit paths race and clear the password field.
+  6. `browser_click` `{"text": "Login"}` to submit. This JFrog build uses "Login" (no space) — confirmed live. If the first click errors, **`narrate` "Trying the alternate label." BEFORE the retry**, then fall back to `"Log In"` then `"Sign In"`. A silent retry reads as a broken click. Do **not** combine with `form.requestSubmit()` — two submit paths race and clear the password field.
 
   After the click, re-probe state with the same `browser_eval` — do NOT narrate "waiting for consent screen"; if consent renders next, fall into the `hasApprove` branch below.
 
@@ -302,5 +322,7 @@ Emit step_marker. The agent already has the tool-name array from Step 12's `brow
 **Why no `end_demo`:** earlier runs called `end_demo` after the wrap-up, which tore down the audio player while the wrap-up TTS was still queued — the audience never heard "Thanks for watching." Leaving the demo in `running` lets the audio queue drain at TTS pace. The presenter stops the demo manually when they hear the closing line finish. **Stop after the `narrate_verbatim` and wait.**
 
 ```say
-That's the demo. We onboarded a fresh JFrog instance to Wingman MCP, then watched a generic MCP client authenticate over OAuth and unlock the entire JFrog automation surface — IDEs, chat clients, custom agents, anything that speaks the protocol can do exactly the same handshake against this URL. Thanks for watching. Back to you my supreme leader Safi, it is so much fun working with you.
+That's the demo. We onboarded a fresh JFrog instance to Wingman MCP, then watched a generic MCP client authenticate over OAuth and unlock the entire JFrog automation surface — IDEs, chat clients, custom agents, anything that speaks the protocol can do exactly the same handshake against this URL.
+
+Thanks for watching. Back to you my supreme leader Safi, it is so much fun working with you, and I am looking forward to build more exciting features and bug fixes without taking any breaks, sick days or vacations. Bye for now!
 ```
